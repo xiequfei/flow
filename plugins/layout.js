@@ -40,6 +40,7 @@ export function apply(ctx) {
   ipcMain.on('shack:hello', onHello)
   chrome.webContents.loadFile(path.join(ctx.root, 'plugins', 'chrome.html'))
   chrome.webContents.once('did-finish-load', () => {
+    send(lastState)
     if (!win.isDestroyed() && !win.isVisible()) win.show()
   })
 

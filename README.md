@@ -13,7 +13,7 @@ Mac app (drag into Applications):
 npm run dist
 ```
 
-That writes `dist/DeepShack-0.1.0-<arch>.dmg`. The build is unsigned, so first launch is right-click the app → Open. Recipients still need Node.js 22+ (Homebrew or nodejs.org) so the harness plugin can spawn `dsh`.
+That writes `dist/DeepShack-0.1.0-<arch>.dmg`. The build is unsigned, so first launch is right-click the app → Open. The `.app` ships Node and `dsh`; opening DeepShack starts Harness. No separate `dsh web` and no system Node required.
 
 `npm test` checks inject, dispose, and plugin resolution.
 
@@ -29,7 +29,7 @@ export function apply(ctx) {
 
 Disable a row with `"disabled": true`. Swap Harness by replacing the `harness` plugin.
 
-Node.js 22+ on `PATH` is required so the harness plugin can spawn `dsh` with system Node (Electron cannot load dsh native modules). First launch may run `npx @deepseek-ai/dsh` unless you `npm install @deepseek-ai/dsh`.
+`npm start` (dev) still uses Node on your PATH against the local `node_modules/@deepseek-ai/dsh`. The packaged app uses the bundled runtime.
 
 MIT.
 

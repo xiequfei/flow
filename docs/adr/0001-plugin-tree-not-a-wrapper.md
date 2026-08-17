@@ -1,5 +1,5 @@
-# Desktop is a plugin tree; Harness is a child
+# Desktop is a plugin tree; Harness is a bundled child
 
-DeepSeek Harness already is the agent: models, tools, session log, loop, and the official web UI. Embedding its Cordis host inside Electron (native-module ABI, in-process plugins, a second loader) is a full product. Wrapping `dsh web` in a hardcoded BrowserWindow hides the thing we wanted to copy — everything is a plugin.
+DeepSeek Harness already is the agent. Embedding its Cordis host inside Electron (native-module ABI, in-process plugins) is a full product. DeepShack stays an empty Context plus `deepshack.json`.
 
-DeepShack's process is an empty Context plus `deepshack.json`. Window, tray, layout, catalog, and Harness are plugins. Harness spawns `dsh` with system Node so Electron never loads `dsh` native modules. A later in-process Cordis host can replace the `harness` plugin without changing the rest of the tree.
+The `harness` plugin always spawns the bundled `dsh` CLI as a child. Packaged builds ship a Node binary and `@deepseek-ai/dsh` inside the `.app` so Electron never loads `dsh` native modules. An in-process Cordis host can still replace the `harness` plugin later without changing the rest of the tree.

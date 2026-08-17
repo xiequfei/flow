@@ -9,8 +9,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "pack": "electron-builder --mac dir",
-    "dist": "electron-builder --mac dmg"
+    "pack": "node scripts/stage-node.mjs && electron-builder --mac dir",
+    "dist": "node scripts/stage-node.mjs && electron-builder --mac dmg"
   },
   "devDependencies": {
     "electron": "^43.4.0",
@@ -25,6 +25,15 @@
       "assets/**/*",
       "deepshack.json",
       "package.json"
+    ],
+    "asar": false,
+    "npmRebuild": false,
+    "afterPack": "scripts/after-pack.cjs",
+    "extraResources": [
+      {
+        "from": "build/runtime/node",
+        "to": "runtime/node"
+      }
     ],
     "directories": {
       "output": "dist"
@@ -42,5 +51,8 @@
     "dmg": {
       "title": "DeepShack"
     }
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh": "^0.1.0-rc.6"
   }
 }

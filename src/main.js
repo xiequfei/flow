@@ -27,6 +27,9 @@ if (typeof electron === 'string') {
         'DeepShack',
         ctx.plugins.map((p) => `${p.name}:${p.status}`).join(' '),
       )
+      for (const p of ctx.plugins) {
+        if (p.error) console.error(p.name, p.error)
+      }
     } catch (err) {
       console.error(err)
       app.quit()

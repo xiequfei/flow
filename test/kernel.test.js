@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '../src/kernel.js'
 import { normalize, resolvePlugin } from '../src/load.js'
+import { apply, resolveRuntime } from '../plugins/harness.js'
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 
@@ -57,4 +59,34 @@ test('composition ids resolve to plugins/*.js', () => {
   assert.equal(n.name, 'x')
   assert.deepEqual(n.inject, ['window'])
   assert.equal(typeof n.apply, 'function')
+})
+
+test('harness apply provides even if dsh is missing', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-'))
+  const ctx = new Context()
+  ctx.provide('root', tmp)
+  ctx.provide('electron', { app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp } })
+  ctx.provide('tray', { add() { return () => {} } })
+  const stop = apply(ctx, {})
+  assert.ok(ctx.get('harness'))
+  assert.match(ctx.harness.error, /dsh not found/)
+  stop()
+})
+
+test('dsh-app-boot peers exist on disk for afterPack', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'node_modules/@deepseek-ai/dsh-app-boot/package.json'), 'utf8'))
+  for (const name of Object.keys(pkg.peerDependencies ?? {})) {
+    assert.ok(fs.existsSync(path.join(root, 'node_modules', ...name.split('/'))), name)
+  }
+})
+
+test('unpackaged runtime points at local dsh', () => {
+  const r = resolveRuntime(
+    { root, electron: { app: { isPackaged: false, getAppPath: () => root } } },
+    { host: '127.0.0.1', port: 0 },
+  )
+  assert.equal(r.error, undefined)
+  assert.equal(r.cmd, process.execPath)
+  assert.ok(r.args[0].endsWith(`${path.sep}dsh${path.sep}lib${path.sep}bin.js`))
+  assert.deepEqual(r.args.slice(1), ['web', '--host', '127.0.0.1', '--port', '0'])
 })
