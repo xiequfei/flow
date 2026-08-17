@@ -29,6 +29,18 @@
   .chip.pending { opacity: .45; }
   .chip.failed { border-color: #8a3a2a; color: #f0b0a0; }
   .chip.mounted { border-color: #5a4634; }
+  .accounts { display: flex; gap: 6px; flex: 0 0 auto; -webkit-app-region: no-drag; }
+  .accounts button {
+    appearance: none;
+    font: inherit;
+    color: #cbbba6;
+    background: #221c18;
+    border: 1px solid #3d342c;
+    border-radius: 999px;
+    padding: 4px 9px;
+    cursor: pointer;
+  }
+  .accounts button.on { border-color: #c4a35a; color: #f0e6d8; }
   .status { margin-left: auto; color: #b9a894; -webkit-app-region: no-drag; white-space: nowrap; }
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5a4634; margin-right: 6px; }
   .dot.up { background: #c4a35a; }
@@ -36,12 +48,19 @@
 </style>
 <body>
   <b>DeepShack</b>
+  <div class="accounts" id="accounts"></div>
   <div class="chips" id="chips"></div>
   <div class="status"><span class="dot" id="dot"></span><span id="status">no harness</span></div>
   <script>
     const chips = document.getElementById('chips')
+    const accounts = document.getElementById('accounts')
     const status = document.getElementById('status')
     const dot = document.getElementById('dot')
+    const ACCOUNTS = [
+      { id: 'grok', label: 'Grok' },
+      { id: 'chatgpt', label: 'ChatGPT' },
+      { id: 'claude', label: 'Claude' },
+    ]
     if (navigator.platform.includes('Mac')) document.body.style.paddingLeft = '86px'
     window.shack.onState((state) => {
       chips.replaceChildren(...(state.plugins || []).map((p) => {
@@ -50,6 +69,15 @@
         el.textContent = p.name
         el.title = p.error || (p.inject?.length ? 'injects ' + p.inject.join(', ') : 'no inject')
         return el
+      }))
+      accounts.replaceChildren(...ACCOUNTS.map(({ id, label }) => {
+        const a = state.oauth?.[id]
+        const btn = document.createElement('button')
+        btn.className = a?.authed ? 'on' : ''
+        btn.textContent = a?.authed ? label : 'Sign in ' + label
+        btn.title = a?.error || (a?.authed ? 'Signed in — click to sign out' : 'Sign in ' + label)
+        btn.onclick = () => (a?.authed ? window.shack.logout(id) : window.shack.login(id))
+        return btn
       }))
       const h = state.harness
       if (!h) { dot.className = 'dot'; status.textContent = 'no harness'; return }

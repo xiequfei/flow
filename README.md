@@ -37,10 +37,9 @@ MIT.
 
 ## Subscription OAuth (Grok, ChatGPT, Claude)
 
-Menu **Accounts** (also the tray): sign in SuperGrok Heavy, ChatGPT / Codex, or Claude.
-That opens the provider's login page in your browser. After you approve, pick the
-model in Harness **Settings → Models**. Tokens live in Electron userData; a child
-process refreshes them.
+The brown header has **Sign in Grok**, **Sign in ChatGPT**, and **Sign in Claude**.
+Click one; the browser opens. Signed-in pills turn gold; click again to sign out.
+The **Accounts** menu and tray still have the same actions.
 
 Harness has no OAuth store, so DeepShack writes catalog routes into `settings.yaml`:
 

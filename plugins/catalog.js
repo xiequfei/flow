@@ -13,10 +13,22 @@ export function apply(ctx) {
       harness: ctx.get('harness')
         ? { url: ctx.harness.url, error: ctx.harness.error }
         : null,
+      oauth: snapshotOauth(ctx.get('oauth')),
     })
   }
   publish()
   ctx.on('plugin/update', publish)
   ctx.on('harness/change', publish)
+  ctx.on('oauth/change', publish)
   ctx.on('service/provide', publish)
+}
+
+function snapshotOauth(relays) {
+  if (!relays) return null
+  const out = {}
+  for (const id of ['grok', 'chatgpt', 'claude']) {
+    const r = relays[id]
+    out[id] = r ? { authed: Boolean(r.authed), error: r.error || null } : null
+  }
+  return out
 }
