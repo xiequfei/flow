@@ -64,16 +64,7 @@ export function apply(ctx, config) {
   }
   ctx.provide('oauth', relays)
   ctx.provide('grok', relays.grok)
-  const ipc = ctx.electron.ipcMain
-  const onOauth = (_e, msg) => {
-    const r = relays[msg?.id]
-    if (!r) return
-    if (msg.op === 'logout') r.logout()
-    else r.login()
-  }
-  ipc?.on('shack:oauth', onOauth)
   return () => {
-    ipc?.off('shack:oauth', onOauth)
     while (stops.length) stops.pop()()
   }
 }
