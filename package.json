@@ -24,7 +24,9 @@
       "plugins/**/*",
       "assets/**/*",
       "deepshack.json",
-      "package.json"
+      "package.json",
+      "grok-relay.mjs",
+      "oauth-relay.mjs"
     ],
     "asar": false,
     "npmRebuild": false,

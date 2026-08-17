@@ -35,43 +35,33 @@ MIT.
 
 ---
 
-## grok-relay — Grok Heavy subscription → OpenAI-compatible endpoint
+## Subscription OAuth (Grok, ChatGPT, Claude)
 
-Authenticates with your **Grok (SuperGrok Heavy)** subscription through xAI's
-official OAuth device-code flow, then serves an OpenAI-compatible proxy at
-`http://127.0.0.1:8787/v1` that forwards to `https://api.x.ai/v1` with a
-fresh access token — **auto-refreshing in the background** so it stays
-logged in indefinitely.
+Menu **Accounts** (also the tray): sign in SuperGrok Heavy, ChatGPT / Codex, or Claude.
+That opens the provider's login page in your browser. After you approve, pick the
+model in Harness **Settings → Models**. Tokens live in Electron userData; a child
+process refreshes them.
 
-Verified against the live API (2026-08): chat completions, SSE streaming, and
-the Responses API all work with the Heavy subscription's OAuth token, and the
-`/v1/models` endpoint returns the full live entitlement list.
+Harness has no OAuth store, so DeepShack writes catalog routes into `settings.yaml`:
 
-Zero dependencies. Requires Node ≥ 18 (tested on Node 26).
+- **SuperGrok Heavy** — custom provider at `http://127.0.0.1:8787/v1` (`grok-relay`)
+- **ChatGPT / Codex** — catalog route `openai-codex` (ChatGPT Plus/Pro), access token in `.credentials.yaml`
+- **Claude** — catalog route `anthropic` (Claude Pro/Max), OAuth token in `.credentials.yaml`
 
-### Quick start
+If those catalog keys already exist (you added an API key by hand), the plugin leaves them alone.
+
+CLI:
 
 ```bash
-node grok-relay.mjs login   # one-time: approve the xAI device-code page in your browser
-node grok-relay.mjs         # serve the proxy on http://127.0.0.1:8787
+node grok-relay.mjs login              # SuperGrok Heavy device code
+node grok-relay.mjs                    # proxy on :8787
+node oauth-relay.mjs chatgpt login     # ChatGPT / Codex device code
+node oauth-relay.mjs claude login      # Claude — paste the code from the page
+node oauth-relay.mjs chatgpt serve     # keep the Codex token fresh
+node oauth-relay.mjs claude serve
 ```
 
-Other commands: `node grok-relay.mjs status` · `node grok-relay.mjs logout`
-
-### Wire it into DSH (this GUI)
-
-1. Start the relay: `node grok-relay.mjs` (from this directory).
-2. In DSH go to **Settings → Models → Add custom provider**:
-   - **Endpoint (baseUrl):** `http://127.0.0.1:8787/v1`
-   - **Protocol:** `openai-completions` (Responses API also works)
-   - **API key:** any non-empty value (e.g. `grok-relay`) — the relay binds to
-     127.0.0.1 and does not check it; it always authenticates upstream with
-     your OAuth token.
-   - **Models:** add ids from the live list below (or hit
-     `http://127.0.0.1:8787/v1/models` to fetch it).
-3. Pick a model in the composer. Done.
-
-### Models your Heavy subscription currently entitles (live list)
+### SuperGrok Heavy models (live list)
 
 ```
 grok-4.20-0309-non-reasoning   grok-4.20-0309-reasoning   grok-4.20-multi-agent-0309
@@ -141,7 +131,9 @@ then `launchctl load ~/Library/LaunchAgents/com.local.grok-relay.plist`:
   has enforced Heavy-only for the OAuth API path at times; standard
   SuperGrok accounts have been seen getting 403s. Heavy is the supported
   tier. The relay surfaces xAI's error body verbatim so you can read it.
-- **`401 No valid xAI OAuth token`** — run `node grok-relay.mjs login` again.
+- **`401 No valid xAI OAuth token`** — **Accounts → Sign in SuperGrok Heavy**, or `node grok-relay.mjs login`.
+- **ChatGPT / Codex `Provider is not configured`** — sign in once so `OPENAI_CODEX_OAUTH` lands in `.credentials.yaml`. Needs ChatGPT Plus/Pro, not an API key.
+- **Claude 400 `"Error"` on Sonnet/Opus** — OAuth tokens must look like `sk-ant-oat…`. Sign in again; Harness/pi-ai already injects the Claude Code identity prefix.
 - **`node grok-relay.mjs status` shows ~360 min** — xAI reports a long TTL;
   the relay refreshes lazily before expiry regardless.
 

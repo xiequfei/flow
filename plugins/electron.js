@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, Tray, Menu, nativeImage, shell, ipcMain } from 'electron'
+import { app, BrowserWindow, WebContentsView, Tray, Menu, nativeImage, shell, ipcMain, dialog, Notification, clipboard } from 'electron'
 
 export const name = 'electron'
 export async function apply(ctx) {
@@ -12,6 +12,9 @@ export async function apply(ctx) {
     nativeImage,
     shell,
     ipcMain,
+    dialog,
+    Notification,
+    clipboard,
     quitting: false,
     quit() {
       api.quitting = true

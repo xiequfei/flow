@@ -1,0 +1,404 @@
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { resolveNode } from './harness.js'
+
+export const name = 'oauth'
+export const inject = ['electron', 'tray', 'root']
+
+const GROK_CRED = 'GROK_RELAY_API_KEY'
+
+export const RELAYS = [
+  {
+    id: 'grok',
+    label: 'SuperGrok Heavy',
+    script: 'grok-relay.mjs',
+    extraArgs: [],
+    port: 8787,
+    stateFile: 'grok-relay-state.json',
+    dummyCred: GROK_CRED,
+  },
+  {
+    id: 'chatgpt',
+    label: 'ChatGPT / Codex',
+    script: 'oauth-relay.mjs',
+    extraArgs: ['chatgpt'],
+    stateFile: 'chatgpt-relay-state.json',
+    credKey: 'OPENAI_CODEX_OAUTH',
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    script: 'oauth-relay.mjs',
+    extraArgs: ['claude'],
+    stateFile: 'claude-relay-state.json',
+    credKey: 'ANTHROPIC_OAUTH_TOKEN',
+    paste: true,
+  },
+]
+
+export function apply(ctx, config) {
+  const userData = ctx.electron.app.getPath('userData')
+  const home = path.join(userData, 'dsh')
+  const host = config.host ?? '127.0.0.1'
+  const grokPort = String(config.port ?? 8787)
+  fs.mkdirSync(home, { recursive: true })
+  const credFile = path.join(home, '.credentials.yaml')
+  writeIfChanged(path.join(home, 'settings.yaml'), (text) =>
+    ensureOauthSettings(text, `http://${host}:${grokPort}/v1`),
+  )
+  writeIfChanged(credFile, ensureGrokCredential, 0o600)
+
+  const relays = {}
+  const stops = []
+  for (const spec of RELAYS) {
+    const api = mountRelay(ctx, spec, {
+      userData,
+      home,
+      host,
+      grokPort,
+      credFile,
+    })
+    relays[spec.id] = api
+    stops.push(api.dispose)
+  }
+  ctx.provide('oauth', relays)
+  ctx.provide('grok', relays.grok)
+  return () => {
+    while (stops.length) stops.pop()()
+  }
+}
+
+function mountRelay(ctx, spec, paths) {
+  const api = { url: null, error: null, authed: false, login: () => {}, logout: () => {}, dispose: () => {} }
+  const statePath = path.join(paths.userData, spec.stateFile)
+  const trayStops = []
+  let child = null
+  let loginChild = null
+  let gen = 0
+  let loginGen = 0
+
+  const change = () => {
+    api.authed = hasToken(statePath)
+    paintTray()
+    ctx.emit('oauth/change', { id: spec.id, ...api })
+  }
+
+  function paintTray() {
+    while (trayStops.length) trayStops.pop()()
+    if (api.error) {
+      trayStops.push(
+        ctx.tray.add({ label: `${spec.label}: ${String(api.error).split('\n')[0].slice(0, 40)}`, enabled: false }),
+      )
+    }
+    trayStops.push(
+      ctx.tray.add(
+        api.authed
+          ? { label: `Sign out ${spec.label}`, click: logout }
+          : { label: `Sign in ${spec.label}`, click: login },
+      ),
+    )
+  }
+
+  function stopChild(holder) {
+    const c = holder.current
+    holder.current = null
+    if (!c) return
+    c.kill('SIGTERM')
+    setTimeout(() => {
+      try {
+        c.kill('SIGKILL')
+      } catch {}
+    }, 2000)
+  }
+
+  const serveHolder = { get current() { return child }, set current(v) { child = v } }
+  const loginHolder = { get current() { return loginChild }, set current(v) { loginChild = v } }
+
+  function start() {
+    const my = ++gen
+    stopChild(serveHolder)
+    api.url = null
+    api.error = null
+    const resolved = resolveRelay(ctx, spec)
+    if (resolved.error) {
+      api.error = resolved.error
+      change()
+      return
+    }
+    child = spawn(resolved.cmd, resolved.args, {
+      cwd: resolved.cwd,
+      env: relayEnv(spec, paths, statePath),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let log = ''
+    const onData = (buf) => {
+      if (my !== gen) return
+      const text = String(buf)
+      log = (log + text).slice(-4000)
+      process.stdout.write(text)
+      if (/listening/.test(text) && !api.url) {
+        api.url = spec.port ? `http://${paths.host}:${spec.port}` : 'credentials'
+        api.error = null
+        change()
+      }
+    }
+    child.stdout.on('data', onData)
+    child.stderr.on('data', onData)
+    child.on('error', (err) => {
+      if (my !== gen) return
+      api.error = err.message
+      change()
+    })
+    child.on('exit', (code) => {
+      if (my !== gen || api.url) return
+      api.error = `${spec.id} exited ${code ?? 'null'}` + (log.trim() ? `\n${log.trim()}` : '')
+      change()
+    })
+    change()
+  }
+
+  function login() {
+    const my = ++loginGen
+    stopChild(loginHolder)
+    const resolved = resolveRelay(ctx, spec)
+    if (resolved.error) {
+      api.error = resolved.error
+      change()
+      return
+    }
+    let opened = false
+    let askedPaste = false
+    loginChild = spawn(resolved.cmd, [...resolved.args, 'login'], {
+      cwd: resolved.cwd,
+      env: relayEnv(spec, paths, statePath),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    const onData = (chunk) => {
+      if (my !== loginGen) return
+      const text = String(chunk)
+      process.stdout.write(text)
+      const prompt = parseLoginPrompt(text, onData.buf)
+      onData.buf = prompt.buf
+      if (prompt.url && !opened) {
+        opened = true
+        ctx.electron.shell.openExternal(prompt.url)
+        notify(
+          ctx,
+          spec.label,
+          prompt.code ? `Enter code ${prompt.code} on the login page` : 'Approve the login in your browser',
+        )
+        if (prompt.code && ctx.electron.dialog) {
+          ctx.electron.dialog.showMessageBox(ctx.get('window') ?? undefined, {
+            type: 'info',
+            title: spec.label,
+            message: 'Enter this code on the login page',
+            detail: prompt.code,
+          })
+        }
+      }
+      if (prompt.paste && !askedPaste && ctx.electron.dialog) {
+        askedPaste = true
+        askPaste(ctx, spec.label).then((line) => {
+          if (my !== loginGen || !loginChild) return
+          if (line) loginChild.stdin.write(line + '\n')
+          else loginChild.kill('SIGTERM')
+        })
+      }
+      if (prompt.ok) {
+        api.error = null
+        change()
+        notify(ctx, spec.label, 'Signed in. Pick a model in Settings → Models.')
+      }
+    }
+    onData.buf = ''
+    loginChild.stdout.on('data', onData)
+    loginChild.stderr.on('data', onData)
+    loginChild.on('error', (err) => {
+      if (my !== loginGen) return
+      api.error = err.message
+      change()
+    })
+    loginChild.on('exit', (code) => {
+      if (my !== loginGen) return
+      loginChild = null
+      if (!hasToken(statePath) && code) {
+        api.error = `${spec.label} login exited ${code}`
+        change()
+      } else change()
+    })
+  }
+
+  function logout() {
+    stopChild(loginHolder)
+    try {
+      fs.rmSync(statePath)
+    } catch {}
+    api.error = null
+    change()
+  }
+
+  api.login = login
+  api.logout = logout
+  api.dispose = () => {
+    stopChild(loginHolder)
+    stopChild(serveHolder)
+    while (trayStops.length) trayStops.pop()()
+  }
+  start()
+  return api
+}
+
+export function resolveRelay(ctx, spec) {
+  const node = resolveNode(ctx)
+  if (node.error) return node
+  const root =
+    typeof ctx.electron?.app?.getAppPath === 'function' ? ctx.electron.app.getAppPath() : ctx.root
+  const script = spec?.script ?? 'grok-relay.mjs'
+  const extraArgs = spec?.extraArgs ?? []
+  const entry = path.join(root, script)
+  if (!fs.existsSync(entry)) return { error: `${script} not found. Rebuild with npm run dist.` }
+  return { cmd: node.node, entry, args: [entry, ...extraArgs], cwd: root }
+}
+
+export function parseLoginPrompt(chunk, prev = '') {
+  const buf = (prev + chunk).slice(-8000)
+  return {
+    buf,
+    url: buf.match(/Open:\s+(\S+)/)?.[1] ?? null,
+    code: buf.match(/Code:\s+(\S+)/)?.[1] ?? null,
+    paste: /Paste:/.test(buf),
+    ok: /Login OK/.test(buf),
+  }
+}
+
+export function ensureOauthSettings(text, grokBaseURL) {
+  // ponytail: string-insert YAML. Ceiling: llm-pi-ai without a `providers:` map. Upgrade: parse with yaml.
+  const blocks = [
+    {
+      id: 'grok',
+      present: text.includes(grokBaseURL) || /(^|\n) {4}grok:/.test(text),
+      yaml: `    grok:
+      displayName: SuperGrok Heavy
+      api: openai-completions
+      baseURL: ${grokBaseURL}
+      apiKeyEnv: ${GROK_CRED}
+      models:
+        - id: grok-4.5
+          name: Grok 4.5
+        - id: grok-4.3
+          name: Grok 4.3
+        - id: grok-4.6
+          name: Grok 4.6
+        - id: grok-build-0.1
+          name: Grok Build 0.1
+`,
+    },
+    {
+      id: 'openai-codex',
+      present: /(^|\n) {4}openai-codex:/.test(text),
+      yaml: `    openai-codex:
+      apiKeyEnv: OPENAI_CODEX_OAUTH
+`,
+    },
+    {
+      id: 'anthropic',
+      present: /(^|\n) {4}anthropic:/.test(text),
+      yaml: `    anthropic:
+      apiKeyEnv: ANTHROPIC_OAUTH_TOKEN
+`,
+    },
+  ]
+  const missing = blocks.filter((b) => !b.present)
+  if (missing.length === 0) return { text, changed: false }
+  const yaml = missing.map((b) => b.yaml).join('')
+  if (/(^|\n)llm-pi-ai:\n  providers:\n/.test(text)) {
+    return { text: text.replace(/(^|\n)(llm-pi-ai:\n  providers:\n)/, `$1$2${yaml}`), changed: true }
+  }
+  if (/(^|\n)llm-pi-ai:/.test(text)) return { text, changed: false }
+  const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
+  return { text: `${prefix}llm-pi-ai:\n  providers:\n${yaml}`, changed: true }
+}
+
+export function ensureGrokSettings(text, baseURL) {
+  return ensureOauthSettings(text, baseURL)
+}
+
+export function ensureGrokCredential(text) {
+  if (new RegExp(`(^|\\n)${GROK_CRED}:`).test(text)) return { text, changed: false }
+  const line = `${GROK_CRED}: grok-relay\n`
+  const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
+  return { text: prefix + line, changed: true }
+}
+
+function writeIfChanged(file, fn, mode) {
+  let current = ''
+  try {
+    current = fs.readFileSync(file, 'utf8')
+  } catch {
+    /* missing */
+  }
+  const { text, changed } = fn(current)
+  if (!changed) {
+    if (mode !== undefined && fs.existsSync(file)) fs.chmodSync(file, mode)
+    return
+  }
+  fs.writeFileSync(file, text, mode !== undefined ? { mode } : undefined)
+  if (mode !== undefined) {
+    try {
+      fs.chmodSync(file, mode)
+    } catch {}
+  }
+}
+
+function hasToken(statePath) {
+  try {
+    const s = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+    return typeof s.accessToken === 'string'
+  } catch {
+    return false
+  }
+}
+
+function relayEnv(spec, paths, statePath) {
+  const env = { ...process.env }
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('ELECTRON')) delete env[key]
+  }
+  if (spec.id === 'grok') {
+    env.GROK_RELAY_STATE = statePath
+    env.GROK_RELAY_HOST = paths.host
+    env.GROK_RELAY_PORT = paths.grokPort
+  } else {
+    env.OAUTH_RELAY_STATE = statePath
+    env.OAUTH_RELAY_CREDENTIALS = paths.credFile
+    env.OAUTH_RELAY_CRED_KEY = spec.credKey
+  }
+  return env
+}
+
+function notify(ctx, title, body) {
+  const Notification = ctx.electron.Notification
+  if (!Notification?.isSupported?.()) return
+  try {
+    new Notification({ title, body }).show()
+  } catch {}
+}
+
+async function askPaste(ctx, title) {
+  try {
+    const win = ctx.get('window')
+    const result = await ctx.electron.dialog.showMessageBox(win ?? undefined, {
+      type: 'info',
+      title,
+      message: 'Copy the code from the browser, then click OK.',
+      buttons: ['Cancel', 'I copied the code'],
+      defaultId: 1,
+      cancelId: 0,
+    })
+    if (result.response !== 1) return ''
+    return ctx.electron.clipboard?.readText?.() ?? ''
+  } catch {
+    return ''
+  }
+}

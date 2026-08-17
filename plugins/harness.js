@@ -78,6 +78,20 @@ export function apply(ctx, config) {
   return stop
 }
 
+export function resolveNode(ctx) {
+  const packaged = Boolean(ctx.electron?.app?.isPackaged)
+  const node = packaged
+    ? path.join(process.resourcesPath, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node')
+    : unpackagedNode()
+  if (!node || !fs.existsSync(node)) {
+    return { error: 'Node runtime not found. Packaged builds ship one; npm start needs Node on PATH.' }
+  }
+  if (packaged && fs.statSync(node).size < 1_000_000) {
+    return { error: 'Bundled Node is a stub. Rebuild with npm run dist.' }
+  }
+  return { node }
+}
+
 export function resolveRuntime(ctx, config = {}) {
   const profile = config.profile ?? 'web'
   const host = config.host ?? '127.0.0.1'
@@ -86,23 +100,15 @@ export function resolveRuntime(ctx, config = {}) {
     profile && profile !== 'web'
       ? ['--profile', profile, '--host', host, '--port', port]
       : ['web', '--host', host, '--port', port]
-  const packaged = Boolean(ctx.electron?.app?.isPackaged)
   const root =
     typeof ctx.electron?.app?.getAppPath === 'function' ? ctx.electron.app.getAppPath() : ctx.root
-  const node = packaged
-    ? path.join(process.resourcesPath, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node')
-    : unpackagedNode()
+  const node = resolveNode(ctx)
+  if (node.error) return node
   const entry = path.join(root, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
-  if (!node || !fs.existsSync(node)) {
-    return { error: 'Node runtime not found. Packaged builds ship one; npm start needs Node on PATH.' }
-  }
-  if (packaged && fs.statSync(node).size < 1_000_000) {
-    return { error: 'Bundled Node is a stub. Rebuild with npm run dist.' }
-  }
   if (!fs.existsSync(entry)) {
     return { error: 'Bundled dsh not found. Run npm install, then npm run dist.' }
   }
-  return { cmd: node, args: [entry, ...args], cwd: root }
+  return { cmd: node.node, args: [entry, ...args], cwd: root }
 }
 
 function unpackagedNode() {

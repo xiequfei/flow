@@ -6,6 +6,8 @@ build/runtime/
 *.log
 .DS_Store
 
-# xAI / Cursor subscription credentials
+# xAI / ChatGPT / Claude subscription credentials
 .grok-relay-state.json
+.chatgpt-relay-state.json
+.claude-relay-state.json
 

@@ -385,6 +385,10 @@ function serve() {
     if (!state) console.log("  NOTE:    not logged in yet — run: node grok-relay.mjs login");
     else if (Date.now() + REFRESH_SKEW_MS >= state.expiresAt) console.log("  NOTE:    token expiring — refresh happens lazily on first request");
   });
+  server.on("error", (err) => {
+    console.error(`[grok-relay] listen failed: ${err.message}`);
+    process.exit(1);
+  });
 }
 
 // ---------------------------------------------------------------------------

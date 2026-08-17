@@ -17,6 +17,18 @@ export function apply(ctx) {
       ],
     },
     { role: 'editMenu' },
+    {
+      label: 'Accounts',
+      submenu: [
+        { label: 'Sign in SuperGrok Heavy', click: () => ctx.get('oauth')?.grok?.login() },
+        { label: 'Sign in ChatGPT / Codex', click: () => ctx.get('oauth')?.chatgpt?.login() },
+        { label: 'Sign in Claude', click: () => ctx.get('oauth')?.claude?.login() },
+        { type: 'separator' },
+        { label: 'Sign out SuperGrok Heavy', click: () => ctx.get('oauth')?.grok?.logout() },
+        { label: 'Sign out ChatGPT / Codex', click: () => ctx.get('oauth')?.chatgpt?.logout() },
+        { label: 'Sign out Claude', click: () => ctx.get('oauth')?.claude?.logout() },
+      ],
+    },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
   ]
