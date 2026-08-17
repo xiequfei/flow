@@ -39,6 +39,39 @@ test('ensureOauthSettings appends grok, chatgpt, and claude routes', () => {
   assert.match(text, /baseURL: http:\/\/127\.0\.0\.1:8787\/v1/)
   assert.match(text, /openai-codex:\n      apiKeyEnv: OPENAI_CODEX_OAUTH/)
   assert.match(text, /anthropic:\n      apiKeyEnv: ANTHROPIC_OAUTH_TOKEN/)
+  assert.match(text, /id: grok-4\.6\n          name: Grok 4\.6\n          reasoningEfforts:\n[\s\S]*xhigh: xhigh/)
+  assert.match(text, /supportsReasoningEffort: true/)
+  assert.equal(ensureOauthSettings(text, 'http://127.0.0.1:8787/v1').changed, false)
+})
+
+test('ensureOauthSettings backfills Grok 4.5/4.6 effort levels', () => {
+  const old = `llm-pi-ai:
+  providers:
+    grok:
+      displayName: SuperGrok Heavy
+      api: openai-completions
+      baseURL: http://127.0.0.1:8787/v1
+      apiKeyEnv: GROK_RELAY_API_KEY
+      models:
+        - id: grok-4.5
+          name: Grok 4.5
+        - id: grok-4.3
+          name: Grok 4.3
+        - id: grok-4.6
+          name: Grok 4.6
+        - id: grok-build-0.1
+          name: Grok Build 0.1
+    openai-codex:
+      apiKeyEnv: OPENAI_CODEX_OAUTH
+    anthropic:
+      apiKeyEnv: ANTHROPIC_OAUTH_TOKEN
+`
+  const { text, changed } = ensureOauthSettings(old, 'http://127.0.0.1:8787/v1')
+  assert.equal(changed, true)
+  assert.match(text, /id: grok-4\.5\n          name: Grok 4\.5\n          reasoningEfforts:\n            low: low\n            medium: medium\n            high: high\n        - id: grok-4\.3/)
+  assert.match(text, /id: grok-4\.6\n          name: Grok 4\.6\n          reasoningEfforts:\n            low: low\n            medium: medium\n            high: high\n            xhigh: xhigh/)
+  assert.match(text, /id: grok-4\.3\n          name: Grok 4\.3\n        - id: grok-4\.6/)
+  assert.match(text, /supportsReasoningEffort: true/)
   assert.equal(ensureOauthSettings(text, 'http://127.0.0.1:8787/v1').changed, false)
 })
 

@@ -272,6 +272,14 @@ export function parseLoginPrompt(chunk, prev = '') {
   }
 }
 
+const GROK_EFFORTS_45 = `          reasoningEfforts:
+            low: low
+            medium: medium
+            high: high
+`
+const GROK_EFFORTS_46 = `${GROK_EFFORTS_45}            xhigh: xhigh
+`
+
 export function ensureOauthSettings(text, grokBaseURL) {
   // ponytail: string-insert YAML. Ceiling: llm-pi-ai without a `providers:` map. Upgrade: parse with yaml.
   const blocks = [
@@ -283,14 +291,16 @@ export function ensureOauthSettings(text, grokBaseURL) {
       api: openai-completions
       baseURL: ${grokBaseURL}
       apiKeyEnv: ${GROK_CRED}
+      compat:
+        supportsReasoningEffort: true
       models:
         - id: grok-4.5
           name: Grok 4.5
-        - id: grok-4.3
+${GROK_EFFORTS_45}        - id: grok-4.3
           name: Grok 4.3
         - id: grok-4.6
           name: Grok 4.6
-        - id: grok-build-0.1
+${GROK_EFFORTS_46}        - id: grok-build-0.1
           name: Grok Build 0.1
 `,
     },
@@ -310,14 +320,42 @@ export function ensureOauthSettings(text, grokBaseURL) {
     },
   ]
   const missing = blocks.filter((b) => !b.present)
-  if (missing.length === 0) return { text, changed: false }
-  const yaml = missing.map((b) => b.yaml).join('')
-  if (/(^|\n)llm-pi-ai:\n  providers:\n/.test(text)) {
-    return { text: text.replace(/(^|\n)(llm-pi-ai:\n  providers:\n)/, `$1$2${yaml}`), changed: true }
+  let next = text
+  let changed = false
+  if (missing.length > 0) {
+    const yaml = missing.map((b) => b.yaml).join('')
+    if (/(^|\n)llm-pi-ai:\n  providers:\n/.test(next)) {
+      next = next.replace(/(^|\n)(llm-pi-ai:\n  providers:\n)/, `$1$2${yaml}`)
+      changed = true
+    } else if (!/(^|\n)llm-pi-ai:/.test(next)) {
+      const prefix = next === '' || next.endsWith('\n') ? next : next + '\n'
+      next = `${prefix}llm-pi-ai:\n  providers:\n${yaml}`
+      changed = true
+    }
   }
-  if (/(^|\n)llm-pi-ai:/.test(text)) return { text, changed: false }
-  const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
-  return { text: `${prefix}llm-pi-ai:\n  providers:\n${yaml}`, changed: true }
+  const patched = patchGrokReasoning(next)
+  return { text: patched.text, changed: changed || patched.changed }
+}
+
+function patchGrokReasoning(text) {
+  let next = text
+  let changed = false
+  const credModels = `      apiKeyEnv: ${GROK_CRED}\n      models:\n`
+  const credCompat = `      apiKeyEnv: ${GROK_CRED}\n      compat:\n        supportsReasoningEffort: true\n      models:\n`
+  if (next.includes(credModels)) {
+    next = next.replace(credModels, credCompat)
+    changed = true
+  }
+  for (const [id, name, yaml] of [
+    ['grok-4.5', 'Grok 4.5', GROK_EFFORTS_45],
+    ['grok-4.6', 'Grok 4.6', GROK_EFFORTS_46],
+  ]) {
+    const needle = `        - id: ${id}\n          name: ${name}\n`
+    if (!next.includes(needle) || next.includes(`${needle}${yaml}`)) continue
+    next = next.replace(needle, `${needle}${yaml}`)
+    changed = true
+  }
+  return { text: next, changed }
 }
 
 export function ensureGrokSettings(text, baseURL) {
