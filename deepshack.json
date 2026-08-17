@@ -1,0 +1,19 @@
+{
+  "name": "deepshack",
+  "plugins": [
+    "electron",
+    "window",
+    "layout",
+    "menu",
+    "tray",
+    "catalog",
+    {
+      "id": "harness",
+      "config": {
+        "profile": "web",
+        "host": "127.0.0.1"
+      }
+    },
+    "workbench"
+  ]
+}

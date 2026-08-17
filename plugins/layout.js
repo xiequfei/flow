@@ -1,0 +1,88 @@
+import path from 'node:path'
+
+const HEADER = 44
+
+export const name = 'layout'
+export const inject = ['electron', 'window', 'root']
+
+export function apply(ctx) {
+  const { WebContentsView, ipcMain } = ctx.electron
+  const win = ctx.window
+  const preload = path.join(ctx.root, 'src', 'preload.cjs')
+  const chrome = new WebContentsView({
+    webPreferences: { sandbox: true, contextIsolation: true, preload },
+  })
+  const main = new WebContentsView({
+    webPreferences: { sandbox: true, contextIsolation: true },
+  })
+  win.contentView.addChildView(chrome)
+  win.contentView.addChildView(main)
+
+  const place = () => {
+    const [width, height] = win.getContentSize()
+    chrome.setBounds({ x: 0, y: 0, width, height: HEADER })
+    main.setBounds({ x: 0, y: HEADER, width, height: Math.max(0, height - HEADER) })
+  }
+  win.on('resize', place)
+  place()
+
+  let lastState = { plugins: [], harness: null }
+  const send = (state) => {
+    lastState = state
+    if (chrome.webContents.isDestroyed()) return
+    try {
+      chrome.webContents.send('shack:state', state)
+    } catch {}
+  }
+  const onHello = (e) => {
+    if (e.sender === chrome.webContents) send(lastState)
+  }
+  ipcMain.on('shack:hello', onHello)
+  chrome.webContents.loadFile(path.join(ctx.root, 'plugins', 'chrome.html'))
+  chrome.webContents.once('did-finish-load', () => {
+    if (!win.isDestroyed() && !win.isVisible()) win.show()
+  })
+
+  const loadMain = (url) => {
+    main.webContents.loadURL(url)
+  }
+  const showMessage = (title, body = '') => {
+    const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#161310;color:#f0e6d8;font:15px/1.5 ui-sans-serif,system-ui;display:grid;place-items:center;height:100vh"><div style="max-width:36rem;padding:2rem"><h1 style="font-size:1.1rem;font-weight:600">${esc(title)}</h1><p style="color:#b9a894;white-space:pre-wrap">${esc(body)}</p></div></body>`
+    main.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+  }
+
+  main.webContents.setWindowOpenHandler(({ url }) => {
+    ctx.electron.shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  main.webContents.on('will-navigate', (e, url) => {
+    let host = ''
+    try {
+      host = new URL(url).hostname
+    } catch {
+      e.preventDefault()
+      return
+    }
+    if (host !== '127.0.0.1' && host !== 'localhost') {
+      e.preventDefault()
+      ctx.electron.shell.openExternal(url)
+    }
+  })
+
+  ctx.provide('layout', { send, loadMain, showMessage, chrome, main })
+  return () => {
+    ipcMain.off('shack:hello', onHello)
+    win.off('resize', place)
+    if (!win.isDestroyed()) {
+      win.contentView.removeChildView(chrome)
+      win.contentView.removeChildView(main)
+    }
+  }
+}
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}

@@ -1,0 +1,46 @@
+{
+  "name": "deepshack",
+  "version": "0.1.0",
+  "description": "A desktop for DeepSeek Harness. Everything is a plugin.",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "author": "DeepShack",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "pack": "electron-builder --mac dir",
+    "dist": "electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "^43.4.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "app.deepshack",
+    "productName": "DeepShack",
+    "files": [
+      "src/**/*",
+      "plugins/**/*",
+      "assets/**/*",
+      "deepshack.json",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png",
+      "target": [
+        "dmg",
+        "dir"
+      ],
+      "identity": null,
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "DeepShack"
+    }
+  }
+}
