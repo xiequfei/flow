@@ -133,7 +133,6 @@ test('oauth apply provides even if the relay script is missing', () => {
     app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
     ipcMain: { on() {}, off() {} },
   })
-  ctx.provide('layout', { setRailWidth() {}, rail: { webContents: { loadFile() {} } } })
   const stop = apply(ctx, {})
   assert.ok(ctx.get('oauth'))
   assert.ok(ctx.get('grok'))

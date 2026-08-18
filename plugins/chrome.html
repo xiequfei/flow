@@ -8,7 +8,7 @@
   body {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     padding: 0 14px;
     background: #161310;
     color: #f0e6d8;
@@ -18,11 +18,12 @@
   }
   b { font-weight: 650; letter-spacing: .02em; }
   .mark { height: 22px; width: auto; }
+  #accounts { display: flex; gap: 8px; -webkit-app-region: no-drag; }
   .status { margin-left: auto; color: #b9a894; -webkit-app-region: no-drag; white-space: nowrap; }
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5a4634; margin-right: 6px; }
   .dot.up { background: #c4a35a; }
   .dot.down { background: #8a3a2a; }
-  button.preview {
+  button {
     -webkit-app-region: no-drag;
     border: 1px solid #3d342c;
     background: #221c18;
@@ -31,18 +32,31 @@
     padding: 4px 10px;
     cursor: pointer;
   }
+  button.up { border-color: #c4a35a; color: #f0e6d8; }
+  button.down { border-color: #8a3a2a; color: #f0b0a0; }
 </style>
 <body>
   <img class="mark" src="mark.png" alt="">
   <b>Flow</b>
-  <button class="preview" id="preview">Preview</button>
+  <button id="preview">Preview</button>
+  <span id="accounts"></span>
   <div class="status"><span class="dot" id="dot"></span><span id="status">no harness</span></div>
   <script>
+    const short = { grok: 'Grok', chatgpt: 'GPT', claude: 'Claude' }
+    const accounts = document.getElementById('accounts')
     const status = document.getElementById('status')
     const dot = document.getElementById('dot')
     if (navigator.platform.includes('Mac')) document.body.style.paddingLeft = '86px'
     document.getElementById('preview').onclick = () => shack.toggleSide()
     window.shack.onState((state) => {
+      accounts.replaceChildren(...(state.oauth || []).map((a) => {
+        const el = document.createElement('button')
+        el.textContent = short[a.id] || a.label
+        el.title = a.error || (a.authed ? `Sign out ${a.label}` : `Sign in ${a.label}`)
+        el.className = a.error ? 'down' : a.authed ? 'up' : ''
+        el.onclick = () => shack.toggleAccount(a.id)
+        return el
+      }))
       const h = state.harness
       if (!h) { dot.className = 'dot'; status.textContent = 'no harness'; return }
       if (h.error) { dot.className = 'dot down'; status.textContent = h.error; return }

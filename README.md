@@ -37,7 +37,7 @@ MIT.
 
 ## Subscription OAuth (Grok, ChatGPT, Claude)
 
-Left rail (Grok / GPT / Claude): click to sign in, click again to sign out.
+Header pills next to Preview (Grok / GPT / Claude): click to sign in, click again to sign out.
 That opens the provider's login page in your browser. After you approve, pick the
 model in Harness **Settings → Models**. Tokens live in Electron userData; a child
 process refreshes them. Gold border = signed in.
@@ -131,7 +131,7 @@ then `launchctl load ~/Library/LaunchAgents/com.local.grok-relay.plist`:
   has enforced Heavy-only for the OAuth API path at times; standard
   SuperGrok accounts have been seen getting 403s. Heavy is the supported
   tier. The relay surfaces xAI's error body verbatim so you can read it.
-- **`401 No valid xAI OAuth token`** — click **Grok** in the left rail, or `node grok-relay.mjs login`.
+- **`401 No valid xAI OAuth token`** — click **Grok** next to Preview, or `node grok-relay.mjs login`.
 - **ChatGPT / Codex `Provider is not configured`** — sign in once so `OPENAI_CODEX_OAUTH` lands in `.credentials.yaml`. Needs ChatGPT Plus/Pro, not an API key.
 - **Claude 400 `"Error"` on Sonnet/Opus** — OAuth tokens must look like `sk-ant-oat…`. Sign in again; Harness/pi-ai already injects the Claude Code identity prefix.
 - **`node grok-relay.mjs status` shows ~360 min** — xAI reports a long TTL;

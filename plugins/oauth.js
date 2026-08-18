@@ -4,9 +4,7 @@ import path from 'node:path'
 import { resolveNode } from './harness.js'
 
 export const name = 'oauth'
-export const inject = ['electron', 'layout', 'root']
-
-const RAIL = 56
+export const inject = ['electron', 'root']
 
 const GROK_CRED = 'GROK_RELAY_API_KEY'
 
@@ -68,8 +66,6 @@ export function apply(ctx, config) {
   ctx.provide('grok', relays.grok)
 
   const { ipcMain } = ctx.electron
-  ctx.layout.rail.webContents.loadFile(path.join(ctx.root, 'plugins', 'accounts.html'))
-  ctx.layout.setRailWidth(RAIL)
   const onOauth = (_e, id) => {
     const api = relays[id]
     if (!api) return
@@ -79,7 +75,6 @@ export function apply(ctx, config) {
   ipcMain.on('shack:oauth', onOauth)
   return () => {
     ipcMain.off('shack:oauth', onOauth)
-    ctx.layout.setRailWidth(0)
     while (stops.length) stops.pop()()
   }
 }
