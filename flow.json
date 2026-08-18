@@ -1,5 +1,5 @@
 {
-  "name": "deepshack",
+  "name": "flow",
   "plugins": [
     "electron",
     "window",

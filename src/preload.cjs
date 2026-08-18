@@ -18,4 +18,7 @@ contextBridge.exposeInMainWorld('shack', {
     ipcRenderer.on('shack:preview', (_e, doc) => cb(doc))
     ipcRenderer.send('shack:preview-hello')
   },
+  toggleAccount(id) {
+    ipcRenderer.send('shack:oauth', id)
+  },
 })

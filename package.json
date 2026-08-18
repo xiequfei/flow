@@ -1,11 +1,11 @@
 {
-  "name": "deepshack",
+  "name": "flow",
   "version": "0.1.0",
   "description": "A desktop for DeepSeek Harness. Everything is a plugin.",
   "private": true,
   "type": "module",
   "main": "src/main.js",
-  "author": "DeepShack",
+  "author": "Flow",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
@@ -17,13 +17,13 @@
     "electron-builder": "^26.0.12"
   },
   "build": {
-    "appId": "app.deepshack",
-    "productName": "DeepShack",
+    "appId": "app.flow",
+    "productName": "Flow",
     "files": [
       "src/**/*",
       "plugins/**/*",
       "assets/**/*",
-      "deepshack.json",
+      "flow.json",
       "package.json",
       "grok-relay.mjs",
       "oauth-relay.mjs"
@@ -51,7 +51,7 @@
       "hardenedRuntime": false
     },
     "dmg": {
-      "title": "DeepShack"
+      "title": "Flow"
     }
   },
   "dependencies": {

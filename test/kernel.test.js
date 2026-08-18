@@ -49,7 +49,7 @@ test('dispose runs plugin disposers in reverse', async () => {
 
 test('composition ids resolve to plugins/*.js', () => {
   assert.ok(resolvePlugin(root, 'window').endsWith(`${path.sep}plugins${path.sep}window.js`))
-  const spec = JSON.parse(fs.readFileSync(path.join(root, 'deepshack.json'), 'utf8'))
+  const spec = JSON.parse(fs.readFileSync(path.join(root, 'flow.json'), 'utf8'))
   for (const row of spec.plugins) {
     const id = typeof row === 'string' ? row : row.id
     assert.ok(fs.existsSync(resolvePlugin(root, id)), id)

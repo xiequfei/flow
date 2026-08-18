@@ -9,7 +9,7 @@ export function apply(ctx, config) {
     minWidth: 800,
     minHeight: 520,
     show: false,
-    title: config.title ?? 'DeepShack',
+    title: config.title ?? 'Flow',
     backgroundColor: '#161310',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 14, y: 13 },

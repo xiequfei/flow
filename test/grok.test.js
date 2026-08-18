@@ -129,11 +129,17 @@ test('oauth apply provides even if the relay script is missing', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-oauth-'))
   const ctx = new Context()
   ctx.provide('root', tmp)
-  ctx.provide('electron', { app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp } })
-  ctx.provide('tray', { add() { return () => {} } })
+  ctx.provide('electron', {
+    app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
+    ipcMain: { on() {}, off() {} },
+  })
+  ctx.provide('layout', { setRailWidth() {}, rail: { webContents: { loadFile() {} } } })
   const stop = apply(ctx, {})
   assert.ok(ctx.get('oauth'))
   assert.ok(ctx.get('grok'))
+  assert.equal(ctx.oauth.grok.id, 'grok')
+  assert.equal(ctx.oauth.chatgpt.id, 'chatgpt')
+  assert.equal(ctx.oauth.claude.id, 'claude')
   assert.match(ctx.grok.error, /grok-relay\.mjs not found/)
   assert.match(ctx.oauth.chatgpt.error, /oauth-relay\.mjs not found/)
   const settings = fs.readFileSync(path.join(tmp, 'dsh', 'settings.yaml'), 'utf8')

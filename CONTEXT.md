@@ -1,4 +1,4 @@
-# DeepShack
+# Flow
 
 A desktop whose running product is a plugin tree. DeepSeek Harness is one plugin in that tree, not the application.
 
@@ -17,7 +17,7 @@ A named capability on the Context (`window`, `layout`, `harness`, `tray`). Plugi
 _Avoid_: singleton, API, manager
 
 **Composition**:
-The ordered list of plugins DeepShack boots, stored in `deepshack.json`. Replacing a row replaces that part of the product.
+The ordered list of plugins Flow boots, stored in `flow.json`. Replacing a row replaces that part of the product.
 _Avoid_: config, manifest, plugin list
 
 **Effect**:
@@ -25,8 +25,8 @@ A registration that unwinds when its plugin unloads (window, child process, list
 _Avoid_: cleanup, hook (when you mean the disposer)
 
 **Harness**:
-DeepSeek Harness (`dsh`): the agent runtime with its own Cordis plugin tree. DeepShack does not fork it. The `harness` plugin spawns it as a child and loads its web surface.
-_Avoid_: agent, dsh (in product speech), DeepShack (they are not the same thing)
+DeepSeek Harness (`dsh`): the agent runtime with its own Cordis plugin tree. Flow does not fork it. The `harness` plugin spawns it as a child and loads its web surface.
+_Avoid_: agent, dsh (in product speech), Flow (they are not the same thing)
 
 **Workbench**:
 The plugin that puts the Harness web surface in the main slot. Not the desktop itself.

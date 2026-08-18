@@ -18,36 +18,51 @@ export function apply(ctx) {
   const side = new WebContentsView({
     webPreferences: { sandbox: true, contextIsolation: true, preload },
   })
+  const rail = new WebContentsView({
+    webPreferences: { sandbox: true, contextIsolation: true, preload },
+  })
   win.contentView.addChildView(chrome)
+  win.contentView.addChildView(rail)
   win.contentView.addChildView(main)
   win.contentView.addChildView(side)
 
   let sideWidth = 0
+  let railWidth = 0
   const place = () => {
     const [width, height] = win.getContentSize()
     const h = Math.max(0, height - HEADER)
     const sideW = sideWidth <= 0 ? 0 : Math.min(sideWidth, Math.max(28, width - 400))
+    const railW = railWidth <= 0 ? 0 : Math.min(railWidth, Math.max(44, width - 400))
     chrome.setBounds({ x: 0, y: 0, width, height: HEADER })
-    main.setBounds({ x: 0, y: HEADER, width: Math.max(0, width - sideW), height: h })
+    rail.setBounds({ x: 0, y: HEADER, width: railW, height: h })
+    main.setBounds({ x: railW, y: HEADER, width: Math.max(0, width - sideW - railW), height: h })
     side.setBounds({ x: width - sideW, y: HEADER, width: sideW, height: h })
   }
   const setSideWidth = (w) => {
     sideWidth = Math.max(0, Number(w) || 0)
     place()
   }
+  const setRailWidth = (w) => {
+    railWidth = Math.max(0, Number(w) || 0)
+    place()
+  }
   win.on('resize', place)
   place()
 
-  let lastState = { plugins: [], harness: null }
-  const send = (state) => {
-    lastState = state
-    if (chrome.webContents.isDestroyed()) return
+  let lastState = { harness: null, oauth: [] }
+  const paint = (view, payload) => {
+    if (view.webContents.isDestroyed()) return
     try {
-      chrome.webContents.send('shack:state', state)
+      view.webContents.send('shack:state', payload)
     } catch {}
   }
+  const send = (state) => {
+    lastState = state
+    paint(chrome, state)
+    paint(rail, state)
+  }
   const onHello = (e) => {
-    if (e.sender === chrome.webContents) send(lastState)
+    if (e.sender === chrome.webContents || e.sender === rail.webContents) send(lastState)
   }
   ipcMain.on('shack:hello', onHello)
   chrome.webContents.loadFile(path.join(ctx.root, 'plugins', 'chrome.html'))
@@ -82,12 +97,13 @@ export function apply(ctx) {
     }
   })
 
-  ctx.provide('layout', { send, loadMain, showMessage, setSideWidth, chrome, main, side })
+  ctx.provide('layout', { send, loadMain, showMessage, setSideWidth, setRailWidth, chrome, main, side, rail })
   return () => {
     ipcMain.off('shack:hello', onHello)
     win.off('resize', place)
     if (!win.isDestroyed()) {
       win.contentView.removeChildView(chrome)
+      win.contentView.removeChildView(rail)
       win.contentView.removeChildView(main)
       win.contentView.removeChildView(side)
     }

@@ -1,4 +1,4 @@
-# DeepShack
+# Flow
 
 Desktop for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). The running app is a plugin tree. `dsh` is one plugin, not the shell.
 
@@ -13,11 +13,11 @@ Mac app (drag into Applications):
 npm run dist
 ```
 
-That writes `dist/DeepShack-0.1.0-<arch>.dmg`. The build is unsigned, so first launch is right-click the app → Open. The `.app` ships Node and `dsh`; opening DeepShack starts Harness. No separate `dsh web` and no system Node required.
+That writes `dist/Flow-0.1.0-<arch>.dmg`. The build is unsigned, so first launch is right-click the app → Open. The `.app` ships Node and `dsh`; opening Flow starts Harness. No separate `dsh web` and no system Node required.
 
 `npm test` checks inject, dispose, and plugin resolution.
 
-Add a plugin by dropping `plugins/foo.js` and a row in `deepshack.json`:
+Add a plugin by dropping `plugins/foo.js` and a row in `flow.json`:
 
 ```js
 export const name = 'foo'
@@ -37,12 +37,12 @@ MIT.
 
 ## Subscription OAuth (Grok, ChatGPT, Claude)
 
-Menu **Accounts** (also the tray): sign in SuperGrok Heavy, ChatGPT / Codex, or Claude.
+Left rail (Grok / GPT / Claude): click to sign in, click again to sign out.
 That opens the provider's login page in your browser. After you approve, pick the
 model in Harness **Settings → Models**. Tokens live in Electron userData; a child
-process refreshes them.
+process refreshes them. Gold border = signed in.
 
-Harness has no OAuth store, so DeepShack writes catalog routes into `settings.yaml`:
+Harness has no OAuth store, so Flow writes catalog routes into `settings.yaml`:
 
 - **SuperGrok Heavy** — custom provider at `http://127.0.0.1:8787/v1` (`grok-relay`)
 - **ChatGPT / Codex** — catalog route `openai-codex` (ChatGPT Plus/Pro), access token in `.credentials.yaml`
@@ -131,7 +131,7 @@ then `launchctl load ~/Library/LaunchAgents/com.local.grok-relay.plist`:
   has enforced Heavy-only for the OAuth API path at times; standard
   SuperGrok accounts have been seen getting 403s. Heavy is the supported
   tier. The relay surfaces xAI's error body verbatim so you can read it.
-- **`401 No valid xAI OAuth token`** — **Accounts → Sign in SuperGrok Heavy**, or `node grok-relay.mjs login`.
+- **`401 No valid xAI OAuth token`** — click **Grok** in the left rail, or `node grok-relay.mjs login`.
 - **ChatGPT / Codex `Provider is not configured`** — sign in once so `OPENAI_CODEX_OAUTH` lands in `.credentials.yaml`. Needs ChatGPT Plus/Pro, not an API key.
 - **Claude 400 `"Error"` on Sonnet/Opus** — OAuth tokens must look like `sk-ant-oat…`. Sign in again; Harness/pi-ai already injects the Claude Code identity prefix.
 - **`node grok-relay.mjs status` shows ~360 min** — xAI reports a long TTL;

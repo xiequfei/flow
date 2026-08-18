@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,13 +19,17 @@ if (typeof electron === 'string') {
   })
 } else {
   const { app } = electron
+  app.setName('Flow')
+  const prev = path.join(app.getPath('appData'), 'deepshack')
+  const dest = app.getPath('userData')
+  if (prev !== dest && fs.existsSync(prev) && !fs.existsSync(dest)) fs.renameSync(prev, dest)
   const start = async () => {
     const ctx = new Context()
     ctx.provide('root', app.getAppPath())
     try {
-      await boot(ctx, path.join(app.getAppPath(), 'deepshack.json'))
+      await boot(ctx, path.join(app.getAppPath(), 'flow.json'))
       console.log(
-        'DeepShack',
+        'Flow',
         ctx.plugins.map((p) => `${p.name}:${p.status}`).join(' '),
       )
       for (const p of ctx.plugins) {

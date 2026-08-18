@@ -4,7 +4,9 @@ import path from 'node:path'
 import { resolveNode } from './harness.js'
 
 export const name = 'oauth'
-export const inject = ['electron', 'tray', 'root']
+export const inject = ['electron', 'layout', 'root']
+
+const RAIL = 56
 
 const GROK_CRED = 'GROK_RELAY_API_KEY'
 
@@ -64,15 +66,27 @@ export function apply(ctx, config) {
   }
   ctx.provide('oauth', relays)
   ctx.provide('grok', relays.grok)
+
+  const { ipcMain } = ctx.electron
+  ctx.layout.rail.webContents.loadFile(path.join(ctx.root, 'plugins', 'accounts.html'))
+  ctx.layout.setRailWidth(RAIL)
+  const onOauth = (_e, id) => {
+    const api = relays[id]
+    if (!api) return
+    if (api.authed) api.logout()
+    else api.login()
+  }
+  ipcMain.on('shack:oauth', onOauth)
   return () => {
+    ipcMain.off('shack:oauth', onOauth)
+    ctx.layout.setRailWidth(0)
     while (stops.length) stops.pop()()
   }
 }
 
 function mountRelay(ctx, spec, paths) {
-  const api = { url: null, error: null, authed: false, login: () => {}, logout: () => {}, dispose: () => {} }
+  const api = { id: spec.id, label: spec.label, url: null, error: null, authed: false, login: () => {}, logout: () => {}, dispose: () => {} }
   const statePath = path.join(paths.userData, spec.stateFile)
-  const trayStops = []
   let child = null
   let loginChild = null
   let gen = 0
@@ -80,24 +94,7 @@ function mountRelay(ctx, spec, paths) {
 
   const change = () => {
     api.authed = hasToken(statePath)
-    paintTray()
-    ctx.emit('oauth/change', { id: spec.id, ...api })
-  }
-
-  function paintTray() {
-    while (trayStops.length) trayStops.pop()()
-    if (api.error) {
-      trayStops.push(
-        ctx.tray.add({ label: `${spec.label}: ${String(api.error).split('\n')[0].slice(0, 40)}`, enabled: false }),
-      )
-    }
-    trayStops.push(
-      ctx.tray.add(
-        api.authed
-          ? { label: `Sign out ${spec.label}`, click: logout }
-          : { label: `Sign in ${spec.label}`, click: login },
-      ),
-    )
+    ctx.emit('oauth/change', { id: spec.id, authed: api.authed, error: api.error })
   }
 
   function stopChild(holder) {
@@ -243,7 +240,6 @@ function mountRelay(ctx, spec, paths) {
   api.dispose = () => {
     stopChild(loginHolder)
     stopChild(serveHolder)
-    while (trayStops.length) trayStops.pop()()
   }
   start()
   return api

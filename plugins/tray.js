@@ -14,12 +14,12 @@ export function apply(ctx) {
       )
   if (process.platform === 'darwin') icon.setTemplateImage(true)
   const tray = new Tray(icon)
-  tray.setToolTip('DeepShack')
+  tray.setToolTip('Flow')
   const items = []
   const rebuild = () => {
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: 'Show DeepShack', click: () => { ctx.window.show(); ctx.window.focus() } },
+        { label: 'Show Flow', click: () => { ctx.window.show(); ctx.window.focus() } },
         ...items,
         { type: 'separator' },
         { label: 'Quit', click: () => ctx.electron.quit() },

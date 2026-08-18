@@ -4,19 +4,19 @@ export const inject = ['layout']
 export function apply(ctx) {
   const publish = () => {
     ctx.layout.send({
-      plugins: ctx.plugins.map(({ name, status, inject, error }) => ({
-        name,
-        status,
-        inject,
-        error: error ? String(error.message ?? error) : null,
-      })),
       harness: ctx.get('harness')
         ? { url: ctx.harness.url, error: ctx.harness.error }
         : null,
+      oauth: Object.values(ctx.get('oauth') ?? {}).map(({ id, label, authed, error }) => ({
+        id,
+        label,
+        authed: !!authed,
+        error: error ? String(error).split('\n')[0] : null,
+      })),
     })
   }
   publish()
-  ctx.on('plugin/update', publish)
   ctx.on('harness/change', publish)
+  ctx.on('oauth/change', publish)
   ctx.on('service/provide', publish)
 }
