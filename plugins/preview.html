@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Preview</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex;
+    background: #161310;
+    color: #f0e6d8;
+    font: 13px/1.45 ui-sans-serif, system-ui, sans-serif;
+  }
+  .rail, button { -webkit-app-region: no-drag; }
+  .rail {
+    display: none;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    writing-mode: vertical-rl;
+    letter-spacing: .12em;
+    color: #cbbba6;
+    background: #221c18;
+    border-left: 1px solid #3d342c;
+    cursor: pointer;
+  }
+  body.shut .rail { display: flex; }
+  body.shut .pane { display: none; }
+  .pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid #3d342c;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 8px;
+    border-bottom: 1px solid #3d342c;
+    background: #1b1612;
+  }
+  header b { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button {
+    border: 1px solid #3d342c;
+    background: #221c18;
+    color: #cbbba6;
+    border-radius: 6px;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  .err { color: #f0b0a0; padding: 8px 12px; font-size: 12px; }
+  article { flex: 1; overflow: auto; padding: 12px 14px; }
+  article :first-child { margin-top: 0; }
+  h1, h2, h3 { font-size: 1.1rem; }
+  h4, h5, h6 { font-size: 1rem; }
+  pre, code { font: 12px/1.4 ui-monospace, Menlo, monospace; }
+  pre { background: #221c18; padding: 10px; border-radius: 8px; overflow: auto; white-space: pre-wrap; }
+  a { color: #c4a35a; }
+  .hint { color: #b9a894; }
+</style>
+<body class="open">
+  <div class="rail" id="rail">Preview</div>
+  <div class="pane">
+    <header>
+      <button id="fold" title="Hide preview">⟩</button>
+      <b id="name">Preview</b>
+      <button id="open">Open</button>
+    </header>
+    <div class="err" id="err" hidden></div>
+    <article id="doc"><p class="hint">Open or drop a .txt / .md file.</p></article>
+  </div>
+  <script>
+    const body = document.body
+    const err = document.getElementById('err')
+    const doc = document.getElementById('doc')
+    const name = document.getElementById('name')
+    document.getElementById('rail').onclick = () => shack.toggleSide()
+    document.getElementById('fold').onclick = () => shack.toggleSide()
+    document.getElementById('open').onclick = () => shack.openFile()
+    body.addEventListener('dragover', (e) => { e.preventDefault() })
+    body.addEventListener('drop', (e) => {
+      e.preventDefault()
+      const f = e.dataTransfer.files[0]
+      if (f?.path) shack.dropFile(f.path)
+    })
+    shack.onPreview((state) => {
+      body.className = state.open ? 'open' : 'shut'
+      name.textContent = state.name || 'Preview'
+      err.hidden = !state.error
+      err.textContent = state.error || ''
+      if (state.html) doc.innerHTML = state.html
+      else if (!state.error) doc.innerHTML = '<p class="hint">Open or drop a .txt / .md file.</p>'
+    })
+  </script>
+</body>

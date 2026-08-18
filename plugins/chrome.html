@@ -33,16 +33,27 @@
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5a4634; margin-right: 6px; }
   .dot.up { background: #c4a35a; }
   .dot.down { background: #8a3a2a; }
+  button.preview {
+    -webkit-app-region: no-drag;
+    border: 1px solid #3d342c;
+    background: #221c18;
+    color: #cbbba6;
+    border-radius: 999px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
 </style>
 <body>
   <b>DeepShack</b>
   <div class="chips" id="chips"></div>
+  <button class="preview" id="preview">Preview</button>
   <div class="status"><span class="dot" id="dot"></span><span id="status">no harness</span></div>
   <script>
     const chips = document.getElementById('chips')
     const status = document.getElementById('status')
     const dot = document.getElementById('dot')
     if (navigator.platform.includes('Mac')) document.body.style.paddingLeft = '86px'
+    document.getElementById('preview').onclick = () => shack.toggleSide()
     window.shack.onState((state) => {
       chips.replaceChildren(...(state.plugins || []).map((p) => {
         const el = document.createElement('span')

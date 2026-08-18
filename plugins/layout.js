@@ -15,13 +15,25 @@ export function apply(ctx) {
   const main = new WebContentsView({
     webPreferences: { sandbox: true, contextIsolation: true },
   })
+  const side = new WebContentsView({
+    webPreferences: { sandbox: true, contextIsolation: true, preload },
+  })
   win.contentView.addChildView(chrome)
   win.contentView.addChildView(main)
+  win.contentView.addChildView(side)
 
+  let sideWidth = 0
   const place = () => {
     const [width, height] = win.getContentSize()
+    const h = Math.max(0, height - HEADER)
+    const sideW = sideWidth <= 0 ? 0 : Math.min(sideWidth, Math.max(28, width - 400))
     chrome.setBounds({ x: 0, y: 0, width, height: HEADER })
-    main.setBounds({ x: 0, y: HEADER, width, height: Math.max(0, height - HEADER) })
+    main.setBounds({ x: 0, y: HEADER, width: Math.max(0, width - sideW), height: h })
+    side.setBounds({ x: width - sideW, y: HEADER, width: sideW, height: h })
+  }
+  const setSideWidth = (w) => {
+    sideWidth = Math.max(0, Number(w) || 0)
+    place()
   }
   win.on('resize', place)
   place()
@@ -70,13 +82,14 @@ export function apply(ctx) {
     }
   })
 
-  ctx.provide('layout', { send, loadMain, showMessage, chrome, main })
+  ctx.provide('layout', { send, loadMain, showMessage, setSideWidth, chrome, main, side })
   return () => {
     ipcMain.off('shack:hello', onHello)
     win.off('resize', place)
     if (!win.isDestroyed()) {
       win.contentView.removeChildView(chrome)
       win.contentView.removeChildView(main)
+      win.contentView.removeChildView(side)
     }
   }
 }

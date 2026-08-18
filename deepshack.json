@@ -21,6 +21,7 @@
       }
     },
     "catalog",
-    "workbench"
+    "workbench",
+    "preview"
   ]
 }
