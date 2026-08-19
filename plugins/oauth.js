@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { resolveNode } from './harness.js'
 
@@ -37,16 +38,17 @@ export const RELAYS = [
   },
 ]
 
+const OWNED_CREDS = new Set(['GROK_RELAY_API_KEY', 'OPENAI_CODEX_OAUTH', 'ANTHROPIC_OAUTH_TOKEN'])
+
 export function apply(ctx, config) {
   const userData = ctx.electron.app.getPath('userData')
   const home = path.join(userData, 'dsh')
   const host = config.host ?? '127.0.0.1'
   const grokPort = String(config.port ?? 8787)
+  const cliHome = config.cliHome ?? path.join(os.homedir(), '.dsh')
   fs.mkdirSync(home, { recursive: true })
   const credFile = path.join(home, '.credentials.yaml')
-  writeIfChanged(path.join(home, 'settings.yaml'), (text) =>
-    ensureOauthSettings(text, `http://${host}:${grokPort}/v1`),
-  )
+  seedFromCli(home, cliHome, `http://${host}:${grokPort}/v1`)
   writeIfChanged(credFile, ensureGrokCredential, 0o600)
 
   const relays = {}
@@ -66,7 +68,9 @@ export function apply(ctx, config) {
   ctx.provide('grok', relays.grok)
 
   const { ipcMain } = ctx.electron
-  const onOauth = (_e, id) => {
+  const onOauth = (e, id) => {
+    const chrome = ctx.get('layout')?.chrome
+    if (chrome && e.sender !== chrome.webContents) return
     const api = relays[id]
     if (!api) return
     if (api.authed) api.logout()
@@ -123,31 +127,30 @@ function mountRelay(ctx, spec, paths) {
       env: relayEnv(spec, paths, statePath),
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    api.url = spec.port ? `http://${paths.host}:${spec.port}` : 'credentials'
+    api.error = null
+    change()
     let log = ''
     const onData = (buf) => {
       if (my !== gen) return
       const text = String(buf)
       log = (log + text).slice(-4000)
       process.stdout.write(text)
-      if (/listening/.test(text) && !api.url) {
-        api.url = spec.port ? `http://${paths.host}:${spec.port}` : 'credentials'
-        api.error = null
-        change()
-      }
     }
     child.stdout.on('data', onData)
     child.stderr.on('data', onData)
     child.on('error', (err) => {
       if (my !== gen) return
+      api.url = null
       api.error = err.message
       change()
     })
     child.on('exit', (code) => {
-      if (my !== gen || api.url) return
+      if (my !== gen) return
+      api.url = null
       api.error = `${spec.id} exited ${code ?? 'null'}` + (log.trim() ? `\n${log.trim()}` : '')
       change()
     })
-    change()
   }
 
   function login() {
@@ -226,8 +229,9 @@ function mountRelay(ctx, spec, paths) {
     try {
       fs.rmSync(statePath)
     } catch {}
+    if (spec.credKey) writeIfChanged(paths.credFile, (text) => stripCredential(text, spec.credKey), 0o600)
     api.error = null
-    change()
+    start()
   }
 
   api.login = login
@@ -309,6 +313,13 @@ ${GROK_EFFORTS_46}        - id: grok-build-0.1
       apiKeyEnv: ANTHROPIC_OAUTH_TOKEN
 `,
     },
+    {
+      id: 'opencode-go',
+      present: /(^|\n) {4}opencode-go:/.test(text),
+      yaml: `    opencode-go:
+      apiKeyEnv: OPENCODE_GO_API_KEY
+`,
+    },
   ]
   const missing = blocks.filter((b) => !b.present)
   let next = text
@@ -358,6 +369,57 @@ export function ensureGrokCredential(text) {
   const line = `${GROK_CRED}: grok-relay\n`
   const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
   return { text: prefix + line, changed: true }
+}
+
+// ponytail: single-line KEY: value. Upgrade: parse with yaml if a value wraps.
+export function stripCredential(text, key) {
+  if (!key) return { text, changed: false }
+  const re = new RegExp(`^${key}:.*(?:\\r?\\n)?`, 'm')
+  if (!re.test(text)) return { text, changed: false }
+  return { text: text.replace(re, ''), changed: true }
+}
+
+export function importCliCredentials(flowText, cliText) {
+  let next = flowText
+  let changed = false
+  for (const m of String(cliText ?? '').matchAll(/^([A-Z][A-Z0-9_]*):[ \t]*(.*)$/gm)) {
+    const [, key, value] = m
+    if (OWNED_CREDS.has(key) || new RegExp(`(^|\\n)${key}:`).test(next)) continue
+    const prefix = next === '' || next.endsWith('\n') ? next : next + '\n'
+    next = `${prefix}${key}: ${value}\n`
+    changed = true
+  }
+  return { text: next, changed }
+}
+
+export function importCliSettings(flowText, cliText) {
+  if (!cliText || /(^|\n)agent-default-model:/.test(flowText)) return { text: flowText, changed: false }
+  const m = cliText.match(/(?:^|\n)(agent-default-model:\n(?:  .+\n*)+)/)
+  if (!m) return { text: flowText, changed: false }
+  const prefix = flowText === '' || flowText.endsWith('\n') ? flowText : flowText + '\n'
+  return { text: prefix + m[1].replace(/\n*$/, '\n'), changed: true }
+}
+
+function seedFromCli(home, cliHome, grokBaseURL) {
+  const settingsFile = path.join(home, 'settings.yaml')
+  if (!cliHome || path.resolve(cliHome) === path.resolve(home)) {
+    writeIfChanged(settingsFile, (text) => ensureOauthSettings(text, grokBaseURL))
+    return
+  }
+  let cliCred = ''
+  let cliSettings = ''
+  try {
+    cliCred = fs.readFileSync(path.join(cliHome, '.credentials.yaml'), 'utf8')
+  } catch {}
+  try {
+    cliSettings = fs.readFileSync(path.join(cliHome, 'settings.yaml'), 'utf8')
+  } catch {}
+  writeIfChanged(path.join(home, '.credentials.yaml'), (text) => importCliCredentials(text, cliCred), 0o600)
+  writeIfChanged(settingsFile, (text) => {
+    const imported = importCliSettings(text, cliSettings)
+    const ensured = ensureOauthSettings(imported.text, grokBaseURL)
+    return { text: ensured.text, changed: imported.changed || ensured.changed }
+  })
 }
 
 function writeIfChanged(file, fn, mode) {

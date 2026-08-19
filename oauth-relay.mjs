@@ -104,6 +104,21 @@ function writeCredential(value) {
   }
 }
 
+function removeCredential() {
+  if (!CRED_FILE || !existsSync(CRED_FILE)) return;
+  const current = readFileSync(CRED_FILE, "utf8");
+  const next = current.replace(new RegExp(`^${CRED_KEY}:.*(?:\\r?\\n)?`, "m"), "");
+  if (next === current) return;
+  const tmp = CRED_FILE + ".tmp";
+  writeFileSync(tmp, next, { mode: 0o600 });
+  renameSync(tmp, CRED_FILE);
+  try {
+    chmodSync(CRED_FILE, 0o600);
+  } catch {
+    /* best effort */
+  }
+}
+
 async function post(url, { json, form, signal }) {
   const headers = { Accept: "application/json" };
   let body;
@@ -327,6 +342,7 @@ try {
     }
   } else if (command === "logout") {
     clearState();
+    removeCredential();
     console.log("Tokens forgotten.");
   } else if (command === "serve") await serve();
   else {

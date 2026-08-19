@@ -10,6 +10,7 @@
     align-items: center;
     gap: 8px;
     padding: 0 14px;
+    overflow: hidden;
     background: #161310;
     color: #f0e6d8;
     font: 12px/1 ui-sans-serif, system-ui, sans-serif;
@@ -18,8 +19,18 @@
   }
   b { font-weight: 650; letter-spacing: .02em; }
   .mark { height: 22px; width: auto; }
-  #accounts { display: flex; gap: 8px; -webkit-app-region: no-drag; }
-  .status { margin-left: auto; color: #b9a894; -webkit-app-region: no-drag; white-space: nowrap; }
+  #accounts { display: flex; flex-shrink: 0; gap: 8px; -webkit-app-region: no-drag; }
+  b, .mark, button { flex-shrink: 0; }
+  .status {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+    min-width: 0;
+    flex: 1;
+    color: #b9a894;
+    -webkit-app-region: no-drag;
+  }
+  #status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5a4634; margin-right: 6px; }
   .dot.up { background: #c4a35a; }
   .dot.down { background: #8a3a2a; }
@@ -58,10 +69,13 @@
         return el
       }))
       const h = state.harness
-      if (!h) { dot.className = 'dot'; status.textContent = 'no harness'; return }
-      if (h.error) { dot.className = 'dot down'; status.textContent = h.error; return }
-      if (h.url) { dot.className = 'dot up'; status.textContent = h.url; return }
-      dot.className = 'dot'; status.textContent = 'starting…'
+      const failed = state.failed || []
+      if (h?.error) { dot.className = 'dot down'; status.textContent = h.error }
+      else if (failed.length) { dot.className = 'dot down'; status.textContent = `failed: ${failed.join(', ')}` }
+      else if (h?.url) { dot.className = 'dot up'; status.textContent = h.url }
+      else if (!h) { dot.className = 'dot'; status.textContent = 'no harness' }
+      else { dot.className = 'dot'; status.textContent = 'starting…' }
+      status.title = status.textContent
     })
   </script>
 </body>

@@ -67,22 +67,31 @@ export function apply(ctx) {
     })
     if (!r.canceled && r.filePaths[0]) show(r.filePaths[0])
   }
-  const onPath = (_e, file) => {
-    if (typeof file === 'string') show(file)
+  const fromChrome = (e) => e.sender === ctx.layout.chrome.webContents
+  const fromSide = (e) => e.sender === ctx.layout.side.webContents
+  const onToggle = (e) => {
+    if (fromChrome(e) || fromSide(e)) toggle()
   }
-
-  const onHello = () => send()
-  ipcMain.on('shack:side-toggle', toggle)
-  ipcMain.on('shack:preview-open', pick)
+  const onPath = (e, file) => {
+    if (fromSide(e) && typeof file === 'string') show(file)
+  }
+  const onOpen = (e) => {
+    if (fromSide(e)) pick()
+  }
+  const onHello = (e) => {
+    if (fromSide(e)) send()
+  }
+  ipcMain.on('shack:side-toggle', onToggle)
+  ipcMain.on('shack:preview-open', onOpen)
   ipcMain.on('shack:preview-path', onPath)
   ipcMain.on('shack:preview-hello', onHello)
-  ctx.layout.side.webContents.once('did-finish-load', onHello)
+  ctx.layout.side.webContents.once('did-finish-load', () => send())
 
   ctx.provide('preview', { toggle, show })
   return () => {
     unwatch()
-    ipcMain.off('shack:side-toggle', toggle)
-    ipcMain.off('shack:preview-open', pick)
+    ipcMain.off('shack:side-toggle', onToggle)
+    ipcMain.off('shack:preview-open', onOpen)
     ipcMain.off('shack:preview-path', onPath)
     ipcMain.off('shack:preview-hello', onHello)
     ctx.layout.setSideWidth(0)

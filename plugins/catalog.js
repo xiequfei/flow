@@ -13,10 +13,12 @@ export function apply(ctx) {
         authed: !!authed,
         error: error ? String(error).split('\n')[0] : null,
       })),
+      failed: ctx.plugins.filter((p) => p.status === 'failed').map((p) => p.name),
     })
   }
   publish()
   ctx.on('harness/change', publish)
   ctx.on('oauth/change', publish)
   ctx.on('service/provide', publish)
+  ctx.on('plugin/update', publish)
 }

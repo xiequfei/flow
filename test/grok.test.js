@@ -10,8 +10,11 @@ import {
   ensureGrokCredential,
   ensureGrokSettings,
   ensureOauthSettings,
+  importCliCredentials,
+  importCliSettings,
   parseLoginPrompt,
   resolveRelay,
+  stripCredential,
 } from '../plugins/oauth.js'
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
@@ -39,6 +42,7 @@ test('ensureOauthSettings appends grok, chatgpt, and claude routes', () => {
   assert.match(text, /baseURL: http:\/\/127\.0\.0\.1:8787\/v1/)
   assert.match(text, /openai-codex:\n      apiKeyEnv: OPENAI_CODEX_OAUTH/)
   assert.match(text, /anthropic:\n      apiKeyEnv: ANTHROPIC_OAUTH_TOKEN/)
+  assert.match(text, /opencode-go:\n      apiKeyEnv: OPENCODE_GO_API_KEY/)
   assert.match(text, /id: grok-4\.6\n          name: Grok 4\.6\n          reasoningEfforts:\n[\s\S]*xhigh: xhigh/)
   assert.match(text, /supportsReasoningEffort: true/)
   assert.equal(ensureOauthSettings(text, 'http://127.0.0.1:8787/v1').changed, false)
@@ -92,6 +96,8 @@ test('ensureGrokSettings inserts grok under an existing providers dict', () => {
       apiKeyEnv: OPENAI_CODEX_OAUTH
     anthropic:
       apiKeyEnv: ANTHROPIC_OAUTH_TOKEN
+    opencode-go:
+      apiKeyEnv: OPENCODE_GO_API_KEY
 `
   assert.equal(ensureOauthSettings(already, 'http://127.0.0.1:9999/v1').changed, false)
 })
@@ -133,7 +139,7 @@ test('oauth apply provides even if the relay script is missing', () => {
     app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
     ipcMain: { on() {}, off() {} },
   })
-  const stop = apply(ctx, {})
+  const stop = apply(ctx, { cliHome: path.join(tmp, 'no-cli') })
   assert.ok(ctx.get('oauth'))
   assert.ok(ctx.get('grok'))
   assert.equal(ctx.oauth.grok.id, 'grok')
@@ -145,6 +151,79 @@ test('oauth apply provides even if the relay script is missing', () => {
   assert.match(settings, /SuperGrok Heavy/)
   assert.match(settings, /openai-codex:/)
   assert.match(settings, /anthropic:/)
+  assert.match(settings, /opencode-go:/)
   assert.match(fs.readFileSync(path.join(tmp, 'dsh', '.credentials.yaml'), 'utf8'), /GROK_RELAY_API_KEY/)
+  stop()
+})
+
+test('stripCredential removes one key and keeps the rest', () => {
+  const src = 'GROK_RELAY_API_KEY: grok-relay\nOPENAI_CODEX_OAUTH: "tok"\nDEEPSEEK_API_KEY: sk\n'
+  const { text, changed } = stripCredential(src, 'OPENAI_CODEX_OAUTH')
+  assert.equal(changed, true)
+  assert.doesNotMatch(text, /OPENAI_CODEX_OAUTH/)
+  assert.match(text, /GROK_RELAY_API_KEY: grok-relay/)
+  assert.match(text, /DEEPSEEK_API_KEY: sk/)
+  assert.equal(stripCredential(text, 'OPENAI_CODEX_OAUTH').changed, false)
+})
+
+test('importCliCredentials fills missing keys and skips oauth-owned ones', () => {
+  const { text, changed } = importCliCredentials(
+    'GROK_RELAY_API_KEY: grok-relay\n',
+    'DEEPSEEK_API_KEY: sk-test\nOPENCODE_GO_API_KEY: go-test\nOPENAI_CODEX_OAUTH: stolen\n',
+  )
+  assert.equal(changed, true)
+  assert.match(text, /DEEPSEEK_API_KEY: sk-test/)
+  assert.match(text, /OPENCODE_GO_API_KEY: go-test/)
+  assert.doesNotMatch(text, /OPENAI_CODEX_OAUTH/)
+  assert.equal(importCliCredentials(text, 'DEEPSEEK_API_KEY: other\n').changed, false)
+})
+
+test('importCliSettings copies agent-default-model once', () => {
+  const cli = 'agent-default-model:\n  provider: opencode-go\n  model: deepseek-v4-flash\n'
+  const { text, changed } = importCliSettings('', cli)
+  assert.equal(changed, true)
+  assert.match(text, /provider: opencode-go/)
+  assert.equal(importCliSettings(text, cli).changed, false)
+})
+
+test('apply imports missing cli keys and default model', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-import-'))
+  const cli = path.join(tmp, 'cli')
+  fs.mkdirSync(cli)
+  fs.writeFileSync(path.join(cli, '.credentials.yaml'), 'DEEPSEEK_API_KEY: sk-test\nOPENCODE_GO_API_KEY: go-test\nOPENAI_CODEX_OAUTH: stolen\n')
+  fs.writeFileSync(path.join(cli, 'settings.yaml'), 'agent-default-model:\n  provider: opencode-go\n  model: deepseek-v4-flash\n')
+  const ctx = new Context()
+  ctx.provide('root', tmp)
+  ctx.provide('electron', {
+    app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
+    ipcMain: { on() {}, off() {} },
+  })
+  const stop = apply(ctx, { cliHome: cli })
+  const cred = fs.readFileSync(path.join(tmp, 'dsh', '.credentials.yaml'), 'utf8')
+  assert.match(cred, /DEEPSEEK_API_KEY: sk-test/)
+  assert.match(cred, /OPENCODE_GO_API_KEY: go-test/)
+  assert.doesNotMatch(cred, /OPENAI_CODEX_OAUTH/)
+  assert.match(fs.readFileSync(path.join(tmp, 'dsh', 'settings.yaml'), 'utf8'), /provider: opencode-go/)
+  stop()
+})
+
+test('logout strips the oauth cred and the state file', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-logout-'))
+  const ctx = new Context()
+  ctx.provide('root', tmp)
+  ctx.provide('electron', {
+    app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
+    ipcMain: { on() {}, off() {} },
+  })
+  const stop = apply(ctx, { cliHome: path.join(tmp, 'no-cli') })
+  const cred = path.join(tmp, 'dsh', '.credentials.yaml')
+  fs.writeFileSync(cred, 'GROK_RELAY_API_KEY: grok-relay\nOPENAI_CODEX_OAUTH: "tok"\n')
+  fs.writeFileSync(path.join(tmp, 'chatgpt-relay-state.json'), JSON.stringify({ accessToken: 'tok' }))
+  ctx.oauth.chatgpt.logout()
+  const next = fs.readFileSync(cred, 'utf8')
+  assert.doesNotMatch(next, /OPENAI_CODEX_OAUTH/)
+  assert.match(next, /GROK_RELAY_API_KEY/)
+  assert.equal(ctx.oauth.chatgpt.authed, false)
+  assert.equal(fs.existsSync(path.join(tmp, 'chatgpt-relay-state.json')), false)
   stop()
 })
