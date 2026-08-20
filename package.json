@@ -26,7 +26,8 @@
       "flow.json",
       "package.json",
       "grok-relay.mjs",
-      "oauth-relay.mjs"
+      "oauth-relay.mjs",
+      "lmstudio-bridge.mjs"
     ],
     "asar": false,
     "npmRebuild": false,

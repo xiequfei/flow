@@ -246,6 +246,18 @@ test('ensureLmstudioSettings inserts and refreshes the model list', () => {
   assert.match(again.text, /id: qwen2\.5-7b/)
 })
 
+test('ensureLmstudioSettings keeps models when discovery is empty', () => {
+  const url = 'http://127.0.0.1:1240/v1'
+  const seeded = ensureLmstudioSettings('', 'http://192.168.86.114:1234/v1', [
+    { id: 'qwen3.8-27b', name: 'qwen3.8-27b' },
+  ]).text
+  const { text, changed } = ensureLmstudioSettings(seeded, url, [])
+  assert.equal(changed, true)
+  assert.match(text, /baseURL: http:\/\/127\.0\.0\.1:1240\/v1/)
+  assert.match(text, /id: qwen3\.8-27b/)
+  assert.doesNotMatch(text, /id: current/)
+})
+
 test('parseLmstudioModels reads OpenAI /v1/models', () => {
   assert.deepEqual(
     parseLmstudioModels({

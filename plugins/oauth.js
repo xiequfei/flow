@@ -9,7 +9,7 @@ export const inject = ['electron', 'root']
 
 const GROK_CRED = 'GROK_RELAY_API_KEY'
 const LMSTUDIO_CRED = 'LMSTUDIO_API_KEY'
-const DEFAULT_LMSTUDIO = 'http://192.168.86.114:1234/v1'
+const DEFAULT_LMSTUDIO = 'http://127.0.0.1:1240/v1'
 
 export const RELAYS = [
   {
@@ -51,7 +51,8 @@ export async function apply(ctx, config) {
   const lmstudioURL = config.lmstudio === undefined ? DEFAULT_LMSTUDIO : config.lmstudio
   fs.mkdirSync(home, { recursive: true })
   const credFile = path.join(home, '.credentials.yaml')
-  const models = lmstudioURL ? await listLmstudioModels(lmstudioURL) : []
+  let models = lmstudioURL ? await listLmstudioModels(lmstudioURL) : []
+  if (!models.length && config.lmstudioProbe) models = await listLmstudioModels(config.lmstudioProbe)
   seedFromCli(home, cliHome, `http://${host}:${grokPort}/v1`, lmstudioURL, models)
   writeIfChanged(credFile, (text) => {
     const grok = ensureGrokCredential(text)
@@ -408,6 +409,10 @@ ${rows}`
 
 export function ensureLmstudioSettings(text, baseURL, models) {
   if (!baseURL) return { text, changed: false }
+  if (/(^|\n) {4}lmstudio:/.test(text) && !models?.length) {
+    const next = text.replace(/( {4}lmstudio:\n(?: {6}.*\n)*? {6}baseURL: )\S+/, `$1${baseURL}`)
+    return { text: next, changed: next !== text }
+  }
   const block = lmstudioBlock(baseURL, models)
   if (/(^|\n) {4}lmstudio:/.test(text)) {
     const next = text.replace(/ {4}lmstudio:\n(?: {5,}.*\n|\n)*/u, block)
