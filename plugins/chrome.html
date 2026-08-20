@@ -72,11 +72,11 @@
       }))
       const l = state.lmstudio
       if (l) {
+        const cmd = `node lmstudio-bridge.mjs ${l.lan}`
         lms.hidden = false
         lms.className = l.peers > 0 ? 'up' : 'down'
-        lms.title = l.peers > 0
-          ? `LM Studio bridge (${l.peers})`
-          : `On Linux: node lmstudio-bridge.mjs ${l.lan}`
+        lms.title = l.peers > 0 ? `LM Studio bridge (${l.peers})` : `On Linux: ${cmd} (click to copy)`
+        lms.onclick = () => navigator.clipboard?.writeText?.(cmd)
       } else lms.hidden = true
       const h = state.harness
       const failed = state.failed || []

@@ -55,3 +55,36 @@ test('createBridge splices a Linux peer to the local client', async () => {
   bridge.close()
   echo.close()
 })
+
+test('createBridge answers 502 when no peer and upstream is down', async () => {
+  const tmp = net.createServer()
+  await new Promise((resolve) => tmp.listen(0, '127.0.0.1', resolve))
+  const localPort = tmp.address().port
+  await new Promise((resolve) => tmp.close(resolve))
+  const tmp2 = net.createServer()
+  await new Promise((resolve) => tmp2.listen(0, '127.0.0.1', resolve))
+  const controlPort = tmp2.address().port
+  await new Promise((resolve) => tmp2.close(resolve))
+
+  const bridge = createBridge({
+    localPort,
+    controlPort,
+    controlHost: '127.0.0.1',
+    upstream: '127.0.0.1:1',
+  })
+  await bridge.listen()
+  const client = net.connect(localPort, '127.0.0.1')
+  const body = await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), 2000)
+    const chunks = []
+    client.on('data', (buf) => chunks.push(buf))
+    client.on('end', () => {
+      clearTimeout(t)
+      resolve(Buffer.concat(chunks).toString())
+    })
+    client.on('error', reject)
+  })
+  assert.match(body, /502 Bad Gateway/)
+  assert.match(body, /lmstudio-bridge\.mjs/)
+  bridge.close()
+})

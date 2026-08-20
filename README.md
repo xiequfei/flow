@@ -47,8 +47,25 @@ Harness has no OAuth store, so Flow writes catalog routes into `settings.yaml`:
 - **SuperGrok Heavy** — custom provider at `http://127.0.0.1:8787/v1` (`grok-relay`)
 - **ChatGPT / Codex** — catalog route `openai-codex` (ChatGPT Plus/Pro), access token in `.credentials.yaml`
 - **Claude** — catalog route `anthropic` (Claude Pro/Max), OAuth token in `.credentials.yaml`
+- **LM Studio** — Harness talks to `http://127.0.0.1:1240/v1` on the Mac. Flow does not need a working Mac → Linux Wi-Fi hop.
 
 If those catalog keys already exist (you added an API key by hand), the plugin leaves them alone.
+
+### LM Studio reverse bridge
+
+Linux hosts LM Studio. The Mac often cannot open that LAN hop (`No route to host`). Flow therefore listens on `127.0.0.1:1240` for Harness and on `0.0.0.0:1241` for a Linux peer. The Linux box dials out.
+
+1. Copy `lmstudio-bridge.mjs` onto the Linux box (repo, or from the app bundle).
+2. Keep LM Studio serving on `127.0.0.1:1234` (or `0.0.0.0:1234`).
+3. On Linux, run the command on the **LMS** pill (it uses the Mac LAN IP):
+
+```bash
+node lmstudio-bridge.mjs 192.168.86.31
+```
+
+4. LMS pill turns gold when a peer is waiting. Pick the model in Harness **Settings → Models**.
+
+If Linux also cannot reach the Mac on **1241** (AP isolation both ways), use Tailscale IPs in that command. Direct LAN to `192.168.86.114:1234` is still tried when no peer is waiting.
 
 CLI:
 
