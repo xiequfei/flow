@@ -9,10 +9,12 @@ import {
   apply,
   ensureGrokCredential,
   ensureGrokSettings,
+  ensureLmstudioSettings,
   ensureOauthSettings,
   importCliCredentials,
   importCliSettings,
   parseLoginPrompt,
+  parseLmstudioModels,
   resolveRelay,
   stripCredential,
 } from '../plugins/oauth.js'
@@ -131,7 +133,7 @@ test('resolveRelay points chatgpt at oauth-relay.mjs', () => {
   assert.deepEqual(r.args, [r.entry, 'chatgpt'])
 })
 
-test('oauth apply provides even if the relay script is missing', () => {
+test('oauth apply provides even if the relay script is missing', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-oauth-'))
   const ctx = new Context()
   ctx.provide('root', tmp)
@@ -139,7 +141,7 @@ test('oauth apply provides even if the relay script is missing', () => {
     app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
     ipcMain: { on() {}, off() {} },
   })
-  const stop = apply(ctx, { cliHome: path.join(tmp, 'no-cli') })
+  const stop = await apply(ctx, { cliHome: path.join(tmp, 'no-cli'), lmstudio: '' })
   assert.ok(ctx.get('oauth'))
   assert.ok(ctx.get('grok'))
   assert.equal(ctx.oauth.grok.id, 'grok')
@@ -186,7 +188,7 @@ test('importCliSettings copies agent-default-model once', () => {
   assert.equal(importCliSettings(text, cli).changed, false)
 })
 
-test('apply imports missing cli keys and default model', () => {
+test('apply imports missing cli keys and default model', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-import-'))
   const cli = path.join(tmp, 'cli')
   fs.mkdirSync(cli)
@@ -198,7 +200,7 @@ test('apply imports missing cli keys and default model', () => {
     app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
     ipcMain: { on() {}, off() {} },
   })
-  const stop = apply(ctx, { cliHome: cli })
+  const stop = await apply(ctx, { cliHome: cli, lmstudio: '' })
   const cred = fs.readFileSync(path.join(tmp, 'dsh', '.credentials.yaml'), 'utf8')
   assert.match(cred, /DEEPSEEK_API_KEY: sk-test/)
   assert.match(cred, /OPENCODE_GO_API_KEY: go-test/)
@@ -207,7 +209,7 @@ test('apply imports missing cli keys and default model', () => {
   stop()
 })
 
-test('logout strips the oauth cred and the state file', () => {
+test('logout strips the oauth cred and the state file', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-logout-'))
   const ctx = new Context()
   ctx.provide('root', tmp)
@@ -215,7 +217,7 @@ test('logout strips the oauth cred and the state file', () => {
     app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
     ipcMain: { on() {}, off() {} },
   })
-  const stop = apply(ctx, { cliHome: path.join(tmp, 'no-cli') })
+  const stop = await apply(ctx, { cliHome: path.join(tmp, 'no-cli'), lmstudio: '' })
   const cred = path.join(tmp, 'dsh', '.credentials.yaml')
   fs.writeFileSync(cred, 'GROK_RELAY_API_KEY: grok-relay\nOPENAI_CODEX_OAUTH: "tok"\n')
   fs.writeFileSync(path.join(tmp, 'chatgpt-relay-state.json'), JSON.stringify({ accessToken: 'tok' }))
@@ -226,4 +228,36 @@ test('logout strips the oauth cred and the state file', () => {
   assert.equal(ctx.oauth.chatgpt.authed, false)
   assert.equal(fs.existsSync(path.join(tmp, 'chatgpt-relay-state.json')), false)
   stop()
+})
+
+test('ensureLmstudioSettings inserts and refreshes the model list', () => {
+  const url = 'http://192.168.86.114:1234/v1'
+  const { text, changed } = ensureLmstudioSettings('', url, [{ id: 'qwen2.5-7b', name: 'qwen2.5-7b' }])
+  assert.equal(changed, true)
+  assert.match(text, /lmstudio:\n      displayName: LM Studio/)
+  assert.match(text, /baseURL: http:\/\/192\.168\.86\.114:1234\/v1/)
+  assert.match(text, /id: qwen2\.5-7b/)
+  const again = ensureLmstudioSettings(text, url, [
+    { id: 'qwen2.5-7b', name: 'qwen2.5-7b' },
+    { id: 'gemma-3-12b', name: 'gemma-3-12b' },
+  ])
+  assert.equal(again.changed, true)
+  assert.match(again.text, /id: gemma-3-12b/)
+  assert.match(again.text, /id: qwen2\.5-7b/)
+})
+
+test('parseLmstudioModels reads OpenAI /v1/models', () => {
+  assert.deepEqual(
+    parseLmstudioModels({
+      data: [
+        { id: 'lmstudio-community/Qwen2.5-7B-Instruct-GGUF' },
+        { id: 'gemma-3-12b' },
+        { id: 'text-embedding-nomic-embed-text-v1.5' },
+      ],
+    }),
+    [
+      { id: 'lmstudio-community/Qwen2.5-7B-Instruct-GGUF', name: 'Qwen2.5-7B-Instruct-GGUF' },
+      { id: 'gemma-3-12b', name: 'gemma-3-12b' },
+    ],
+  )
 })

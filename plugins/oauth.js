@@ -8,6 +8,8 @@ export const name = 'oauth'
 export const inject = ['electron', 'root']
 
 const GROK_CRED = 'GROK_RELAY_API_KEY'
+const LMSTUDIO_CRED = 'LMSTUDIO_API_KEY'
+const DEFAULT_LMSTUDIO = 'http://192.168.86.114:1234/v1'
 
 export const RELAYS = [
   {
@@ -40,16 +42,23 @@ export const RELAYS = [
 
 const OWNED_CREDS = new Set(['GROK_RELAY_API_KEY', 'OPENAI_CODEX_OAUTH', 'ANTHROPIC_OAUTH_TOKEN'])
 
-export function apply(ctx, config) {
+export async function apply(ctx, config) {
   const userData = ctx.electron.app.getPath('userData')
   const home = path.join(userData, 'dsh')
   const host = config.host ?? '127.0.0.1'
   const grokPort = String(config.port ?? 8787)
   const cliHome = config.cliHome ?? path.join(os.homedir(), '.dsh')
+  const lmstudioURL = config.lmstudio === undefined ? DEFAULT_LMSTUDIO : config.lmstudio
   fs.mkdirSync(home, { recursive: true })
   const credFile = path.join(home, '.credentials.yaml')
-  seedFromCli(home, cliHome, `http://${host}:${grokPort}/v1`)
-  writeIfChanged(credFile, ensureGrokCredential, 0o600)
+  const models = lmstudioURL ? await listLmstudioModels(lmstudioURL) : []
+  seedFromCli(home, cliHome, `http://${host}:${grokPort}/v1`, lmstudioURL, models)
+  writeIfChanged(credFile, (text) => {
+    const grok = ensureGrokCredential(text)
+    if (!lmstudioURL) return grok
+    const local = ensureLmstudioCredential(grok.text)
+    return { text: local.text, changed: grok.changed || local.changed }
+  }, 0o600)
 
   const relays = {}
   const stops = []
@@ -371,6 +380,68 @@ export function ensureGrokCredential(text) {
   return { text: prefix + line, changed: true }
 }
 
+export function ensureLmstudioCredential(text) {
+  if (new RegExp(`(^|\\n)${LMSTUDIO_CRED}:`).test(text)) return { text, changed: false }
+  const line = `${LMSTUDIO_CRED}: lmstudio\n`
+  const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
+  return { text: prefix + line, changed: true }
+}
+
+function yamlScalar(s) {
+  const t = String(s)
+  return /[:#\n'"\\]|^\s|\s$/.test(t) ? JSON.stringify(t) : t
+}
+
+export function lmstudioBlock(baseURL, models) {
+  const list = models?.length ? models : [{ id: 'current', name: 'LM Studio (loaded)' }]
+  const rows = list
+    .map((m) => `        - id: ${yamlScalar(m.id)}\n          name: ${yamlScalar(m.name ?? m.id)}\n`)
+    .join('')
+  return `    lmstudio:
+      displayName: LM Studio
+      api: openai-completions
+      baseURL: ${baseURL}
+      apiKeyEnv: ${LMSTUDIO_CRED}
+      models:
+${rows}`
+}
+
+export function ensureLmstudioSettings(text, baseURL, models) {
+  if (!baseURL) return { text, changed: false }
+  const block = lmstudioBlock(baseURL, models)
+  if (/(^|\n) {4}lmstudio:/.test(text)) {
+    const next = text.replace(/ {4}lmstudio:\n(?: {5,}.*\n|\n)*/u, block)
+    return { text: next, changed: next !== text }
+  }
+  if (/(^|\n)llm-pi-ai:\n  providers:\n/.test(text)) {
+    return { text: text.replace(/(^|\n)(llm-pi-ai:\n  providers:\n)/, `$1$2${block}`), changed: true }
+  }
+  if (!/(^|\n)llm-pi-ai:/.test(text)) {
+    const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
+    return { text: `${prefix}llm-pi-ai:\n  providers:\n${block}`, changed: true }
+  }
+  return { text, changed: false }
+}
+
+export function parseLmstudioModels(body) {
+  const rows = Array.isArray(body?.data) ? body.data : []
+  return rows
+    .map((m) => ({ id: String(m?.id ?? ''), name: String(m?.id ?? '').split('/').pop() }))
+    .filter((m) => m.id && !/^text-embedding/i.test(m.id))
+}
+
+export async function listLmstudioModels(baseURL) {
+  try {
+    const res = await fetch(`${String(baseURL).replace(/\/$/, '')}/models`, {
+      signal: AbortSignal.timeout(2000),
+    })
+    if (!res.ok) return []
+    return parseLmstudioModels(await res.json())
+  } catch {
+    return []
+  }
+}
+
 // ponytail: single-line KEY: value. Upgrade: parse with yaml if a value wraps.
 export function stripCredential(text, key) {
   if (!key) return { text, changed: false }
@@ -400,10 +471,16 @@ export function importCliSettings(flowText, cliText) {
   return { text: prefix + m[1].replace(/\n*$/, '\n'), changed: true }
 }
 
-function seedFromCli(home, cliHome, grokBaseURL) {
+function composeSettings(text, grokBaseURL, lmstudioURL, models) {
+  const oauth = ensureOauthSettings(text, grokBaseURL)
+  const local = ensureLmstudioSettings(oauth.text, lmstudioURL, models)
+  return { text: local.text, changed: oauth.changed || local.changed }
+}
+
+function seedFromCli(home, cliHome, grokBaseURL, lmstudioURL, models) {
   const settingsFile = path.join(home, 'settings.yaml')
   if (!cliHome || path.resolve(cliHome) === path.resolve(home)) {
-    writeIfChanged(settingsFile, (text) => ensureOauthSettings(text, grokBaseURL))
+    writeIfChanged(settingsFile, (text) => composeSettings(text, grokBaseURL, lmstudioURL, models))
     return
   }
   let cliCred = ''
@@ -417,8 +494,8 @@ function seedFromCli(home, cliHome, grokBaseURL) {
   writeIfChanged(path.join(home, '.credentials.yaml'), (text) => importCliCredentials(text, cliCred), 0o600)
   writeIfChanged(settingsFile, (text) => {
     const imported = importCliSettings(text, cliSettings)
-    const ensured = ensureOauthSettings(imported.text, grokBaseURL)
-    return { text: ensured.text, changed: imported.changed || ensured.changed }
+    const composed = composeSettings(imported.text, grokBaseURL, lmstudioURL, models)
+    return { text: composed.text, changed: imported.changed || composed.changed }
   })
 }
 
