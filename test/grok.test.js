@@ -7,10 +7,13 @@ import { fileURLToPath } from 'node:url'
 import { Context } from '../src/kernel.js'
 import {
   apply,
+  ensureArkCredential,
+  ensureArkSettings,
   ensureGrokCredential,
   ensureGrokSettings,
   ensureLmstudioSettings,
   ensureOauthSettings,
+  readArkApiKey,
   importCliCredentials,
   importCliSettings,
   parseLoginPrompt,
@@ -33,7 +36,7 @@ test('parseLoginPrompt reads device-code lines', () => {
   assert.equal(parseLoginPrompt('  Paste: the code from the page\n').paste, true)
 })
 
-test('ensureOauthSettings appends grok, chatgpt, and claude routes', () => {
+test('ensureOauthSettings appends grok and opencode-go, not chatgpt or claude', () => {
   const { text, changed } = ensureOauthSettings(
     'ui-onboarding:\n  welcomeNoticeVersion: 2026-08-13.1\n',
     'http://127.0.0.1:8787/v1',
@@ -42,8 +45,8 @@ test('ensureOauthSettings appends grok, chatgpt, and claude routes', () => {
   assert.match(text, /welcomeNoticeVersion/)
   assert.match(text, /llm-pi-ai:\n  providers:\n    grok:/)
   assert.match(text, /baseURL: http:\/\/127\.0\.0\.1:8787\/v1/)
-  assert.match(text, /openai-codex:\n      apiKeyEnv: OPENAI_CODEX_OAUTH/)
-  assert.match(text, /anthropic:\n      apiKeyEnv: ANTHROPIC_OAUTH_TOKEN/)
+  assert.doesNotMatch(text, /openai-codex:/)
+  assert.doesNotMatch(text, /anthropic:/)
   assert.match(text, /opencode-go:\n      apiKeyEnv: OPENCODE_GO_API_KEY/)
   assert.match(text, /id: grok-4\.6\n          name: Grok 4\.6\n          reasoningEfforts:\n[\s\S]*xhigh: xhigh/)
   assert.match(text, /supportsReasoningEffort: true/)
@@ -141,18 +144,19 @@ test('oauth apply provides even if the relay script is missing', async () => {
     app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
     ipcMain: { on() {}, off() {} },
   })
-  const stop = await apply(ctx, { cliHome: path.join(tmp, 'no-cli'), lmstudio: '' })
+  const stop = await apply(ctx, { cliHome: path.join(tmp, 'no-cli'), hermesEnv: path.join(tmp, 'no-hermes'), lmstudio: '' })
   assert.ok(ctx.get('oauth'))
   assert.ok(ctx.get('grok'))
   assert.equal(ctx.oauth.grok.id, 'grok')
-  assert.equal(ctx.oauth.chatgpt.id, 'chatgpt')
-  assert.equal(ctx.oauth.claude.id, 'claude')
+  assert.equal(ctx.oauth.chatgpt, undefined)
+  assert.equal(ctx.oauth.claude, undefined)
   assert.match(ctx.grok.error, /grok-relay\.mjs not found/)
-  assert.match(ctx.oauth.chatgpt.error, /oauth-relay\.mjs not found/)
   const settings = fs.readFileSync(path.join(tmp, 'dsh', 'settings.yaml'), 'utf8')
   assert.match(settings, /SuperGrok Heavy/)
-  assert.match(settings, /openai-codex:/)
-  assert.match(settings, /anthropic:/)
+  assert.match(settings, /ark:\n      displayName: Ark Coding Plan/)
+  assert.match(settings, /baseURL: https:\/\/ark\.cn-beijing\.volces\.com\/api\/coding\/v3/)
+  assert.doesNotMatch(settings, /openai-codex:/)
+  assert.doesNotMatch(settings, /anthropic:/)
   assert.match(settings, /opencode-go:/)
   assert.match(fs.readFileSync(path.join(tmp, 'dsh', '.credentials.yaml'), 'utf8'), /GROK_RELAY_API_KEY/)
   stop()
@@ -200,7 +204,7 @@ test('apply imports missing cli keys and default model', async () => {
     app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
     ipcMain: { on() {}, off() {} },
   })
-  const stop = await apply(ctx, { cliHome: cli, lmstudio: '' })
+  const stop = await apply(ctx, { cliHome: cli, hermesEnv: path.join(tmp, 'no-hermes'), lmstudio: '' })
   const cred = fs.readFileSync(path.join(tmp, 'dsh', '.credentials.yaml'), 'utf8')
   assert.match(cred, /DEEPSEEK_API_KEY: sk-test/)
   assert.match(cred, /OPENCODE_GO_API_KEY: go-test/)
@@ -209,7 +213,7 @@ test('apply imports missing cli keys and default model', async () => {
   stop()
 })
 
-test('logout strips the oauth cred and the state file', async () => {
+test('logout clears the grok state file', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-logout-'))
   const ctx = new Context()
   ctx.provide('root', tmp)
@@ -217,17 +221,56 @@ test('logout strips the oauth cred and the state file', async () => {
     app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
     ipcMain: { on() {}, off() {} },
   })
-  const stop = await apply(ctx, { cliHome: path.join(tmp, 'no-cli'), lmstudio: '' })
-  const cred = path.join(tmp, 'dsh', '.credentials.yaml')
-  fs.writeFileSync(cred, 'GROK_RELAY_API_KEY: grok-relay\nOPENAI_CODEX_OAUTH: "tok"\n')
-  fs.writeFileSync(path.join(tmp, 'chatgpt-relay-state.json'), JSON.stringify({ accessToken: 'tok' }))
-  ctx.oauth.chatgpt.logout()
-  const next = fs.readFileSync(cred, 'utf8')
-  assert.doesNotMatch(next, /OPENAI_CODEX_OAUTH/)
-  assert.match(next, /GROK_RELAY_API_KEY/)
-  assert.equal(ctx.oauth.chatgpt.authed, false)
-  assert.equal(fs.existsSync(path.join(tmp, 'chatgpt-relay-state.json')), false)
+  const stop = await apply(ctx, { cliHome: path.join(tmp, 'no-cli'), hermesEnv: path.join(tmp, 'no-hermes'), lmstudio: '' })
+  const state = path.join(tmp, 'grok-relay-state.json')
+  fs.writeFileSync(state, JSON.stringify({ accessToken: 'tok' }))
+  ctx.oauth.grok.logout()
+  assert.equal(ctx.oauth.grok.authed, false)
+  assert.equal(fs.existsSync(state), false)
   stop()
+})
+
+test('ensureArkSettings inserts once and stays put', () => {
+  const { text, changed } = ensureArkSettings('')
+  assert.equal(changed, true)
+  assert.match(text, /ark:\n      displayName: Ark Coding Plan/)
+  assert.match(text, /baseURL: https:\/\/ark\.cn-beijing\.volces\.com\/api\/coding\/v3/)
+  assert.match(text, /id: ark-code-latest/)
+  assert.match(text, /id: deepseek-v4-flash-ga-260731/)
+  assert.match(text, /id: glm-5\.3/)
+  assert.equal(ensureArkSettings(text).changed, false)
+})
+
+test('readArkApiKey prefers process env then hermes .env', () => {
+  assert.equal(readArkApiKey({ ARK_API_KEY: ' from-env ' }, 'ARK_API_KEY=from-file'), 'from-env')
+  assert.equal(readArkApiKey({}, 'ARK_API_KEY="from-file"\n'), 'from-file')
+  assert.equal(readArkApiKey({}, ''), '')
+  assert.equal(ensureArkCredential('', '').changed, false)
+  const { text, changed } = ensureArkCredential('', 'ark-test')
+  assert.equal(changed, true)
+  assert.match(text, /ARK_API_KEY: ark-test/)
+  assert.equal(ensureArkCredential(text, 'other').changed, false)
+})
+
+test('apply copies ARK_API_KEY from a hermes .env once', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shack-ark-'))
+  const hermesEnv = path.join(tmp, '.env')
+  fs.writeFileSync(hermesEnv, 'ARK_API_KEY=ark-test-key\n')
+  const ctx = new Context()
+  ctx.provide('root', tmp)
+  ctx.provide('electron', {
+    app: { getPath: () => tmp, isPackaged: false, getAppPath: () => tmp },
+    ipcMain: { on() {}, off() {} },
+  })
+  const prev = process.env.ARK_API_KEY
+  delete process.env.ARK_API_KEY
+  try {
+    const stop = await apply(ctx, { cliHome: path.join(tmp, 'no-cli'), hermesEnv, lmstudio: '' })
+    assert.match(fs.readFileSync(path.join(tmp, 'dsh', '.credentials.yaml'), 'utf8'), /ARK_API_KEY: ark-test-key/)
+    stop()
+  } finally {
+    if (prev !== undefined) process.env.ARK_API_KEY = prev
+  }
 })
 
 test('ensureLmstudioSettings inserts and refreshes the model list', () => {

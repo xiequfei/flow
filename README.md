@@ -35,18 +35,16 @@ MIT.
 
 ---
 
-## Subscription OAuth (Grok, ChatGPT, Claude)
+## Subscription OAuth (Grok) and catalog keys
 
-Header pills next to Preview (Grok / GPT / Claude): click to sign in, click again to sign out.
-That opens the provider's login page in your browser. After you approve, pick the
-model in Harness **Settings → Models**. Tokens live in Electron userData; a child
-process refreshes them. Gold border = signed in.
+The header **Grok** pill is the only OAuth login. Click to sign in, click again to sign out.
+That opens xAI in your browser. After you approve, pick the model in Harness **Settings → Models**.
+Gold border = signed in.
 
 Harness has no OAuth store, so Flow writes catalog routes into `settings.yaml`:
 
-- **SuperGrok Heavy** — custom provider at `http://127.0.0.1:8787/v1` (`grok-relay`)
-- **ChatGPT / Codex** — catalog route `openai-codex` (ChatGPT Plus/Pro), access token in `.credentials.yaml`
-- **Claude** — catalog route `anthropic` (Claude Pro/Max), OAuth token in `.credentials.yaml`
+- **SuperGrok Heavy** — OAuth via the Grok pill; custom provider at `http://127.0.0.1:8787/v1` (`grok-relay`)
+- **Ark Coding Plan** — API key `ARK_API_KEY` (copied once from the environment or `~/.hermes/.env`); `https://ark.cn-beijing.volces.com/api/coding/v3`
 - **LM Studio** — Harness talks to `http://127.0.0.1:1240/v1` on the Mac. Flow does not need a working Mac → Linux Wi-Fi hop.
 
 If those catalog keys already exist (you added an API key by hand), the plugin leaves them alone.
