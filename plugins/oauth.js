@@ -8,6 +8,17 @@ export const name = 'oauth'
 export const inject = ['electron', 'root']
 
 const GROK_CRED = 'GROK_RELAY_API_KEY'
+const LMSTUDIO_CRED = 'LMSTUDIO_API_KEY'
+const ARK_CRED = 'ARK_API_KEY'
+const DEFAULT_LMSTUDIO = 'http://127.0.0.1:1240/v1'
+const ARK_BASE = 'https://ark.cn-beijing.volces.com/api/coding/v3'
+const ARK_MODELS = [
+  ['ark-code-latest', 'ark-code-latest'],
+  ['deepseek-v4-flash-ga-260731', 'DeepSeek V4 Flash'],
+  ['deepseek-v4-pro-ga-260813', 'DeepSeek V4 Pro'],
+  ['glm-5-2-260617', 'GLM 5.2'],
+  ['glm-5.3', 'GLM 5.3'],
+]
 
 export const RELAYS = [
   {
@@ -19,37 +30,30 @@ export const RELAYS = [
     stateFile: 'grok-relay-state.json',
     dummyCred: GROK_CRED,
   },
-  {
-    id: 'chatgpt',
-    label: 'ChatGPT / Codex',
-    script: 'oauth-relay.mjs',
-    extraArgs: ['chatgpt'],
-    stateFile: 'chatgpt-relay-state.json',
-    credKey: 'OPENAI_CODEX_OAUTH',
-  },
-  {
-    id: 'claude',
-    label: 'Claude',
-    script: 'oauth-relay.mjs',
-    extraArgs: ['claude'],
-    stateFile: 'claude-relay-state.json',
-    credKey: 'ANTHROPIC_OAUTH_TOKEN',
-    paste: true,
-  },
 ]
 
 const OWNED_CREDS = new Set(['GROK_RELAY_API_KEY', 'OPENAI_CODEX_OAUTH', 'ANTHROPIC_OAUTH_TOKEN'])
 
-export function apply(ctx, config) {
+export async function apply(ctx, config) {
   const userData = ctx.electron.app.getPath('userData')
   const home = path.join(userData, 'dsh')
   const host = config.host ?? '127.0.0.1'
   const grokPort = String(config.port ?? 8787)
   const cliHome = config.cliHome ?? path.join(os.homedir(), '.dsh')
+  const hermesEnv = config.hermesEnv ?? path.join(os.homedir(), '.hermes', '.env')
+  const lmstudioURL = config.lmstudio === undefined ? DEFAULT_LMSTUDIO : config.lmstudio
   fs.mkdirSync(home, { recursive: true })
   const credFile = path.join(home, '.credentials.yaml')
-  seedFromCli(home, cliHome, `http://${host}:${grokPort}/v1`)
-  writeIfChanged(credFile, ensureGrokCredential, 0o600)
+  let models = lmstudioURL ? await listLmstudioModels(lmstudioURL) : []
+  if (!models.length && config.lmstudioProbe) models = await listLmstudioModels(config.lmstudioProbe)
+  seedFromCli(home, cliHome, `http://${host}:${grokPort}/v1`, lmstudioURL, models)
+  writeIfChanged(credFile, (text) => {
+    const grok = ensureGrokCredential(text)
+    const ark = ensureArkCredential(grok.text, readArkApiKey(process.env, readText(hermesEnv)))
+    if (!lmstudioURL) return { text: ark.text, changed: grok.changed || ark.changed }
+    const local = ensureLmstudioCredential(ark.text)
+    return { text: local.text, changed: grok.changed || ark.changed || local.changed }
+  }, 0o600)
 
   const relays = {}
   const stops = []
@@ -300,20 +304,6 @@ ${GROK_EFFORTS_46}        - id: grok-build-0.1
 `,
     },
     {
-      id: 'openai-codex',
-      present: /(^|\n) {4}openai-codex:/.test(text),
-      yaml: `    openai-codex:
-      apiKeyEnv: OPENAI_CODEX_OAUTH
-`,
-    },
-    {
-      id: 'anthropic',
-      present: /(^|\n) {4}anthropic:/.test(text),
-      yaml: `    anthropic:
-      apiKeyEnv: ANTHROPIC_OAUTH_TOKEN
-`,
-    },
-    {
       id: 'opencode-go',
       present: /(^|\n) {4}opencode-go:/.test(text),
       yaml: `    opencode-go:
@@ -371,6 +361,110 @@ export function ensureGrokCredential(text) {
   return { text: prefix + line, changed: true }
 }
 
+export function ensureLmstudioCredential(text) {
+  if (new RegExp(`(^|\\n)${LMSTUDIO_CRED}:`).test(text)) return { text, changed: false }
+  const line = `${LMSTUDIO_CRED}: lmstudio\n`
+  const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
+  return { text: prefix + line, changed: true }
+}
+
+export function readArkApiKey(env = process.env, hermesEnvText = '') {
+  const fromEnv = String(env?.ARK_API_KEY ?? '').trim()
+  if (fromEnv) return fromEnv
+  const m = String(hermesEnvText).match(/^ARK_API_KEY=(.*)$/m)
+  return m ? m[1].trim().replace(/^['"]|['"]$/g, '') : ''
+}
+
+export function ensureArkCredential(text, key) {
+  if (new RegExp(`(^|\\n)${ARK_CRED}:`).test(text) || !key) return { text, changed: false }
+  const line = `${ARK_CRED}: ${key}\n`
+  const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
+  return { text: prefix + line, changed: true }
+}
+
+export function arkBlock() {
+  const rows = ARK_MODELS.map(([id, name]) => `        - id: ${id}\n          name: ${name}\n`).join('')
+  return `    ark:
+      displayName: Ark Coding Plan
+      api: openai-completions
+      baseURL: ${ARK_BASE}
+      apiKeyEnv: ${ARK_CRED}
+      models:
+${rows}`
+}
+
+export function ensureArkSettings(text) {
+  if (/(^|\n) {4}ark:/.test(text)) return { text, changed: false }
+  const block = arkBlock()
+  if (/(^|\n)llm-pi-ai:\n  providers:\n/.test(text)) {
+    return { text: text.replace(/(^|\n)(llm-pi-ai:\n  providers:\n)/, `$1$2${block}`), changed: true }
+  }
+  if (!/(^|\n)llm-pi-ai:/.test(text)) {
+    const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
+    return { text: `${prefix}llm-pi-ai:\n  providers:\n${block}`, changed: true }
+  }
+  return { text, changed: false }
+}
+
+function yamlScalar(s) {
+  const t = String(s)
+  return /[:#\n'"\\]|^\s|\s$/.test(t) ? JSON.stringify(t) : t
+}
+
+export function lmstudioBlock(baseURL, models) {
+  const list = models?.length ? models : [{ id: 'current', name: 'LM Studio (loaded)' }]
+  const rows = list
+    .map((m) => `        - id: ${yamlScalar(m.id)}\n          name: ${yamlScalar(m.name ?? m.id)}\n`)
+    .join('')
+  return `    lmstudio:
+      displayName: LM Studio
+      api: openai-completions
+      baseURL: ${baseURL}
+      apiKeyEnv: ${LMSTUDIO_CRED}
+      models:
+${rows}`
+}
+
+export function ensureLmstudioSettings(text, baseURL, models) {
+  if (!baseURL) return { text, changed: false }
+  if (/(^|\n) {4}lmstudio:/.test(text) && !models?.length) {
+    const next = text.replace(/( {4}lmstudio:\n(?: {6}.*\n)*? {6}baseURL: )\S+/, `$1${baseURL}`)
+    return { text: next, changed: next !== text }
+  }
+  const block = lmstudioBlock(baseURL, models)
+  if (/(^|\n) {4}lmstudio:/.test(text)) {
+    const next = text.replace(/ {4}lmstudio:\n(?: {5,}.*\n|\n)*/u, block)
+    return { text: next, changed: next !== text }
+  }
+  if (/(^|\n)llm-pi-ai:\n  providers:\n/.test(text)) {
+    return { text: text.replace(/(^|\n)(llm-pi-ai:\n  providers:\n)/, `$1$2${block}`), changed: true }
+  }
+  if (!/(^|\n)llm-pi-ai:/.test(text)) {
+    const prefix = text === '' || text.endsWith('\n') ? text : text + '\n'
+    return { text: `${prefix}llm-pi-ai:\n  providers:\n${block}`, changed: true }
+  }
+  return { text, changed: false }
+}
+
+export function parseLmstudioModels(body) {
+  const rows = Array.isArray(body?.data) ? body.data : []
+  return rows
+    .map((m) => ({ id: String(m?.id ?? ''), name: String(m?.id ?? '').split('/').pop() }))
+    .filter((m) => m.id && !/^text-embedding/i.test(m.id))
+}
+
+export async function listLmstudioModels(baseURL) {
+  try {
+    const res = await fetch(`${String(baseURL).replace(/\/$/, '')}/models`, {
+      signal: AbortSignal.timeout(2000),
+    })
+    if (!res.ok) return []
+    return parseLmstudioModels(await res.json())
+  } catch {
+    return []
+  }
+}
+
 // ponytail: single-line KEY: value. Upgrade: parse with yaml if a value wraps.
 export function stripCredential(text, key) {
   if (!key) return { text, changed: false }
@@ -400,10 +494,25 @@ export function importCliSettings(flowText, cliText) {
   return { text: prefix + m[1].replace(/\n*$/, '\n'), changed: true }
 }
 
-function seedFromCli(home, cliHome, grokBaseURL) {
+function composeSettings(text, grokBaseURL, lmstudioURL, models) {
+  const oauth = ensureOauthSettings(text, grokBaseURL)
+  const ark = ensureArkSettings(oauth.text)
+  const local = ensureLmstudioSettings(ark.text, lmstudioURL, models)
+  return { text: local.text, changed: oauth.changed || ark.changed || local.changed }
+}
+
+function readText(file) {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+function seedFromCli(home, cliHome, grokBaseURL, lmstudioURL, models) {
   const settingsFile = path.join(home, 'settings.yaml')
   if (!cliHome || path.resolve(cliHome) === path.resolve(home)) {
-    writeIfChanged(settingsFile, (text) => ensureOauthSettings(text, grokBaseURL))
+    writeIfChanged(settingsFile, (text) => composeSettings(text, grokBaseURL, lmstudioURL, models))
     return
   }
   let cliCred = ''
@@ -417,8 +526,8 @@ function seedFromCli(home, cliHome, grokBaseURL) {
   writeIfChanged(path.join(home, '.credentials.yaml'), (text) => importCliCredentials(text, cliCred), 0o600)
   writeIfChanged(settingsFile, (text) => {
     const imported = importCliSettings(text, cliSettings)
-    const ensured = ensureOauthSettings(imported.text, grokBaseURL)
-    return { text: ensured.text, changed: imported.changed || ensured.changed }
+    const composed = composeSettings(imported.text, grokBaseURL, lmstudioURL, models)
+    return { text: composed.text, changed: imported.changed || composed.changed }
   })
 }
 

@@ -38,7 +38,7 @@ export function apply(ctx) {
   win.on('resize', place)
   place()
 
-  let lastState = { harness: null, oauth: [], failed: [] }
+  let lastState = { harness: null, oauth: [], failed: [], lmstudio: null }
   const send = (state) => {
     lastState = state
     if (chrome.webContents.isDestroyed()) return

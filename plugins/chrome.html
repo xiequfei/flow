@@ -51,10 +51,12 @@
   <b>Flow</b>
   <button id="preview">Preview</button>
   <span id="accounts"></span>
+  <button id="lms" hidden title="">LMS</button>
   <div class="status"><span class="dot" id="dot"></span><span id="status">no harness</span></div>
   <script>
-    const short = { grok: 'Grok', chatgpt: 'GPT', claude: 'Claude' }
+    const short = { grok: 'Grok' }
     const accounts = document.getElementById('accounts')
+    const lms = document.getElementById('lms')
     const status = document.getElementById('status')
     const dot = document.getElementById('dot')
     if (navigator.platform.includes('Mac')) document.body.style.paddingLeft = '86px'
@@ -68,6 +70,14 @@
         el.onclick = () => shack.toggleAccount(a.id)
         return el
       }))
+      const l = state.lmstudio
+      if (l) {
+        const cmd = `node lmstudio-bridge.mjs ${l.lan}`
+        lms.hidden = false
+        lms.className = l.peers > 0 ? 'up' : 'down'
+        lms.title = l.peers > 0 ? `LM Studio bridge (${l.peers})` : `On Linux: ${cmd} (click to copy)`
+        lms.onclick = () => navigator.clipboard?.writeText?.(cmd)
+      } else lms.hidden = true
       const h = state.harness
       const failed = state.failed || []
       if (h?.error) { dot.className = 'dot down'; status.textContent = h.error }

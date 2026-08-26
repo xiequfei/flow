@@ -14,11 +14,15 @@ export function apply(ctx) {
         error: error ? String(error).split('\n')[0] : null,
       })),
       failed: ctx.plugins.filter((p) => p.status === 'failed').map((p) => p.name),
+      lmstudio: ctx.get('lmstudio')
+        ? { peers: ctx.lmstudio.peers, lan: ctx.lmstudio.lan, port: ctx.lmstudio.controlPort }
+        : null,
     })
   }
   publish()
   ctx.on('harness/change', publish)
   ctx.on('oauth/change', publish)
+  ctx.on('lmstudio/change', publish)
   ctx.on('service/provide', publish)
   ctx.on('plugin/update', publish)
 }

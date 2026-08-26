@@ -7,10 +7,20 @@
     "menu",
     "tray",
     {
+      "id": "lmstudio",
+      "config": {
+        "localPort": 1240,
+        "controlPort": 1241,
+        "upstream": "192.168.86.114:1234"
+      }
+    },
+    {
       "id": "oauth",
       "config": {
         "host": "127.0.0.1",
-        "port": 8787
+        "port": 8787,
+        "lmstudio": "http://127.0.0.1:1240/v1",
+        "lmstudioProbe": "http://192.168.86.114:1234/v1"
       }
     },
     {
